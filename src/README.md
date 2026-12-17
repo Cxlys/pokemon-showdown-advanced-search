@@ -14,6 +14,18 @@ search. Version 0.1.1.
 
 To update: paste the new version over the old one in the dashboard and save.
 
+### Auto-update while developing (recommended)
+Instead of pasting the script, install `src/dev-loader.user.js` in the same
+way. It loads the script straight from this folder, so any change (including
+switching git branches) applies on the next reload of Showdown.
+1. Chrome > Extensions > Tampermonkey > Details > turn on
+   **Allow access to file URLs**.
+2. Tampermonkey dashboard > **+** > paste `dev-loader.user.js` > Ctrl+S.
+3. Disable or delete any pasted copy of the full script, so only one runs.
+If the search doesn't appear, open Tampermonkey's settings, set Config mode to
+Advanced, and check that **Externals > Update Interval** isn't caching the file;
+"Always" is safest.
+
 ## Use
 Open a team, then click **Add Pokemon** (or the **+** in the team bar). The
 Pokemon list now has a search panel on top:
