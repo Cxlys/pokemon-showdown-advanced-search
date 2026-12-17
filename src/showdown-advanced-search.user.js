@@ -1049,7 +1049,9 @@
 		'.psas-sxerrors code{background:rgba(127,127,127,.15);padding:0 3px;border-radius:2px}',
 		'.psas-helppop{white-space:normal;width:330px;text-align:left}',
 		'.psas-helppop table{border-collapse:collapse;margin:3px 0}',
-		'.psas-helppop td{padding:1px 6px 1px 0;vertical-align:top}',
+		'.psas-helppop td{padding:2px 6px 2px 0;vertical-align:top}',
+		// A thin line between keys, easier to read (the owner, 17 Dec 2026).
+		'.psas-helppop tr + tr td{border-top:1px solid rgba(127,127,127,.3)}',
 		'.psas-helppop td code{white-space:nowrap}',
 		'.psas-empty{padding:10px 12px;color:#777}',
 	].join('\n');
