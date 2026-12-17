@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Showdown Advanced Search
 // @namespace    https://play.pokemonshowdown.com/
-// @version      0.1.3
+// @version      0.1.4
 // @description  Replaces the Pokemon list in Pokemon Showdown's teambuilder with an advanced search: include/exclude filters, match all/any, base stat limits, multi-stat sorting, categories and tier ranges.
 // @match        https://play.pokemonshowdown.com/*
 // @match        https://*.psim.us/*
@@ -34,7 +34,7 @@
 (function () {
 	'use strict';
 
-	var VERSION = '0.1.3';
+	var VERSION = '0.1.4';
 	var LOG = '[Advanced Search]';
 
 	/*********************************************************
@@ -401,7 +401,11 @@
 		'.psas-count{font-weight:bold;margin-right:6px}',
 		'.psas-line{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:3px 0}',
 		'.psas-line > label.psas-lbl{font-weight:bold;min-width:62px}',
-		'.psas-name{width:150px}',
+		'.psas-name{flex:1;min-width:0;width:auto}',
+		'.psas-panel,.psas-tabs{box-sizing:border-box}',
+		'.psas-rowreset{margin-left:auto;padding:1px 5px}',
+		'.psas-rowreset i{font-size:8pt}',
+		'.psas-groupline{margin-top:8px}',
 		'.psas-dd{position:relative;display:inline-block}',
 		'.psas-dd-btn{max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:middle}',
 		'.psas-dd-btn.active{border-color:#4A7BB5;color:#1D4F8A;font-weight:bold}',
@@ -439,8 +443,9 @@
 		'.psas-main{flex:1;min-width:0}',
 		'.psas-statbox{position:relative;flex:0 0 218px;min-height:70px;border-left:1px solid #BBB;padding-left:8px}',
 		'.dark .psas-statbox{border-color:#555}',
-		'.psas-statbox-in{position:absolute;top:0;bottom:0;left:8px;right:0;overflow-y:auto;overflow-x:hidden}',
-		'.psas-statbox-head{display:flex;align-items:center;margin:1px 0 3px 0}',
+		'.psas-statbox-in{position:absolute;top:0;bottom:0;left:8px;right:0;display:flex;flex-direction:column}',
+		'.psas-statbox-head{flex:none;display:flex;align-items:center;gap:3px;margin:1px 0 3px 0}',
+		'.psas-stats-scroll{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden}',
 		'.psas-statbox .button{padding:1px 4px;font-size:8pt}',
 		'.psas-statbox select.button{padding:0 1px}',
 		'.psas-statbox .psas-val{width:38px;font-size:8pt;padding:1px 2px}',
@@ -577,7 +582,7 @@
 			buf += '<button type="button" class="button psas-dd-btn' + (active ? ' active' : '') + '" title="' + esc(ddLabel(key, DROPDOWNS[d][1])) + '">' + ddButtonHTML(key, DROPDOWNS[d][1]) + ' <i class="fa fa-caret-down"></i></button>';
 			buf += '</span>';
 		}
-		buf += '</div>';
+		buf += rowReset('filters') + '</div>';
 		// categories: a dropdown (left-click = must be, right-click = hide), with
 		// the chosen ones as buttons beside it; click a button to remove it
 		// (experiment, the owner 17 Dec 2026).
@@ -586,20 +591,22 @@
 		buf += '<span class="psas-dd psas-dd-show" data-dd="show">';
 		buf += '<button type="button" class="button psas-dd-btn' + (showActive ? ' active' : '') + '" title="' + esc(ddLabel('show', 'Show')) + '">' + ddButtonHTML('show', 'Show') + ' <i class="fa fa-caret-down"></i></button>';
 		buf += '</span><span class="psas-chips">' + chipsHTML() + '</span>';
-		buf += '</div>';
+		buf += rowReset('show') + '</div>';
 		// tiers
 		buf += '<div class="psas-line"><label class="psas-lbl">Tier</label>';
 		buf += 'from <select class="button psas-tierbest">' + tierOptions(ctx, state.tierBest, 'highest') + '</select>';
 		buf += ' to <select class="button psas-tierworst">' + tierOptions(ctx, state.tierWorst, 'lowest') + '</select>';
-		buf += ' <label style="margin-left:10px"><input type="checkbox" class="psas-group"' + (state.group ? ' checked' : '') + ' /> Group by tier</label>';
+		buf += rowReset('tier') + '</div>';
+		// Group by tier: its own line at the bottom, no row label (the owner, 17 Dec 2026).
+		buf += '<div class="psas-line psas-groupline"><label><input type="checkbox" class="psas-group"' + (state.group ? ' checked' : '') + ' /> Group by tier</label></div>';
 		buf += '</div>';
-		buf += '</div>';
-		// stats box: header with a small + on the right, rows underneath. It
-		// scrolls instead of growing, so adding stats doesn't push the list down.
+		// stats box: header (reset and + on the right) stays put; only the rows
+		// underneath scroll, so adding stats doesn't push the list down.
 		buf += '<div class="psas-statbox"><div class="psas-statbox-in">';
 		buf += '<div class="psas-statbox-head"><b>Base stats</b><span class="psas-spacer"></span>';
+		buf += rowReset('stats');
 		buf += '<button type="button" class="button psas-addstat" title="Add a base stat filter"><i class="fa fa-plus"></i></button></div>';
-		buf += '<div class="psas-stats">' + renderStatRows(ctx) + '</div>';
+		buf += '<div class="psas-stats-scroll"><div class="psas-stats">' + renderStatRows(ctx) + '</div></div>';
 		buf += '</div></div></div>';
 		buf += '</div>';
 
@@ -610,6 +617,11 @@
 		buf += '<ul class="utilichart psas-results"></ul>';
 		buf += '</div>';
 		return buf;
+	}
+
+	// Small reset button for one row (or the base stats box).
+	function rowReset(kind) {
+		return '<button type="button" class="button psas-rowreset" data-reset="' + kind + '" title="Reset this row"><i class="fa fa-undo"></i></button>';
 	}
 
 	function chipsHTML() {
@@ -853,6 +865,25 @@
 				root.querySelector('.psas-syntax').style.display = state.tab === 'syntax' ? '' : 'none';
 				return;
 			}
+			if ((el = t.closest('.psas-rowreset'))) {
+				var kind = el.getAttribute('data-reset');
+				if (kind === 'stats') {
+					state.stats = [];
+					rerenderStats();
+					runSearch();
+					return;
+				}
+				if (kind === 'filters') {
+					for (var f = 0; f < DROPDOWNS.length; f++) state[DROPDOWNS[f][0]] = { mode: 'all', items: {} };
+				} else if (kind === 'show') {
+					state.show = { mode: 'all', items: {} };
+				} else if (kind === 'tier') {
+					state.tierBest = '';
+					state.tierWorst = '';
+				}
+				remount();
+				return;
+			}
 			if (t.closest('.psas-reset')) {
 				var group = state.group, tab = state.tab;
 				state = defaultState();
@@ -881,7 +912,7 @@
 			if (t.closest('.psas-addstat')) {
 				state.stats.push({ stat: 'spe', cmp: '>=', value: '', sort: 0 });
 				rerenderStats();
-				var box = view.root.querySelector('.psas-statbox-in');
+				var box = view.root.querySelector('.psas-stats-scroll');
 				if (box) box.scrollTop = box.scrollHeight;
 				return;
 			}
@@ -1028,8 +1059,27 @@
 				if (room.curChartType === 'pokemon') room.updateChart();
 			});
 		}
+		if (!el.psasResizeBound) {
+			el.psasResizeBound = true;
+			if (window.ResizeObserver) new ResizeObserver(function () { if (view && view.el === el) fitWidth(); }).observe(el);
+			window.addEventListener('resize', function () { if (view && view.el === el) fitWidth(); });
+		}
+		fitWidth();
 		el.scrollTop = 0;
 		runSearch();
+	}
+
+	// Keep the search panel no wider than the set box above it (it used to
+	// stretch to the window edge when the chat rooms are hidden).
+	function fitWidth() {
+		if (!view) return;
+		var ref = view.room.$('.teamchart .setchart')[0];
+		if (!ref) return;
+		var right = ref.getBoundingClientRect().right;
+		var left = view.root.getBoundingClientRect().left + 5; // panel margin
+		var w = Math.floor(right - left);
+		var els = view.root.querySelectorAll('.psas-tabs, .psas-panel');
+		for (var i = 0; i < els.length; i++) els[i].style.maxWidth = w > 300 ? w + 'px' : '';
 	}
 
 	function remount() {
