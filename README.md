@@ -2,6 +2,8 @@
 
 This project is an attempt at creating a more seamless search engine for Pokémon Showdown using filters and syntax-based searching, inspired by syntax-based search systems like Magic: The Gathering's fan-made Scryfall.
 
+<img width="517" height="315" alt="image" src="https://github.com/user-attachments/assets/ca3f21c8-96c7-4036-9db7-bdc0e6f255e9" />
+
 ## Declaration of AI Usage
 
 I'd like to take the start of this project to declare that this project was heavily developed using AI, notably Claude Opus 5.5, as part of an attempt to learn Agentic Engineering. Most code, including HTML/CSS and logic written in JavaScript was written by Claude with my oversight. Claude was also used in order to help making the syntax for the tool, and for debugging memory issues.
@@ -23,15 +25,21 @@ The application includes multiple improved ways to search the list of legal Pok�
 - **Abilities**: Similar to types, you can select one or more abilities to search from, and they may also be searched in an ANY or ALL fashion.
 - **Moves**: Same as above, where you can use ANY or ALL to search for Pokémon that have a certain move or a set of moves.
 
+<img width="521" height="363" alt="image" src="https://github.com/user-attachments/assets/7e3ca500-64db-4407-a2ef-4e2cc0bab838" />
+
 Furthermore, we also include some new ways to search the list, including:
 - **Show tags**: Show tags allow for you to include or exclude certain Pokémon that have specific traits. For example, excluding the Mega trait makes sure that no Mega Pokémon will appear in your search (e.g. searching for a Pokémon that is Grass and Fire type but not Mega will give you regular Scovillain).
 - **Tier searching**: Tier search allows you to search for Pokémon greater than or less than a certain tier. For example, you can search for only Pokémon above a certain tier (i.e. all Pokémon above RU), or a range (e.g. all Pokémon that are above RU, but below Ubers).
 - **Base stat bounding**: Base stat bounding allows you to set a lower and upper bound for each stat a Pokémon can have. For example, you may want to search for Pokémon with a base SPE below 40, and a SPATK above 120. This search criteria will get you Pokémon like Hatterene, Abomasnow and Drampa.
 
+<img width="518" height="236" alt="image" src="https://github.com/user-attachments/assets/e9d1d7f6-2d07-4edc-bbec-bd4fed668ab5" />
+
 Finally, the Creme de la Creme: syntax-based searching. This is based on Scryfall's syntax system, which allows for you to use human written syntax to search for Pokémon in a more advanced manner. 
 - For example, `t:fire` searches for only Pokémon that are Water type. `-t:water` searches only for Pokémon that are NOT Water type.
 - `a:drizzle or a:drought` searches for Pokémon that have **either** the ability Drought or the ability Drizzle.
 - `(m:"trick room" and spe<=40) or (m:"tailwind" and (a:prankster or spe>=120))` searches for Pokémon that either have the ability Trick Room and are below 40 base SPE, or have Tailwind and have either Prankster or a SPE stat over 120.
+
+<img width="525" height="311" alt="image" src="https://github.com/user-attachments/assets/d7603ccf-18ae-4bf3-b58c-bbe8c7f871ea" />
 
 I think you can see how this continues to improve. The syntax-based search allows for a sophisticated way of searching the database for any Pokémon you need for your team, whether you need a Grass-type with Trick Room and Aura Sphere or a Tailwind user that gets Quick Guard and has a speed tier higher than Incineroar.
 
@@ -44,11 +52,15 @@ For example, you can create a Show tag called 'Weather Setter' that includes the
 
 ...which will search for all Pokémon that meet that criteria, and if you want to re-use that syntax, you can simply use it in the Advanced Search menu, or call it using `is:"weather setter"` (or `is:weather-setter`).
 
+<img width="517" height="326" alt="image" src="https://github.com/user-attachments/assets/ee5aa5c9-9784-4ae3-b329-c57f9f3d6e18" />
+
 Finally, with the syntax-based searching, this also allows you to **export and save your searches**. There is a button that allows you to copy to clipboard your Advanced Search, which can be re-used later or turned into a custom Show tag.
 
 ## Compatibility
 
 This project has been tested on Google Chrome (159.0.8154.59, if that matters) and on Firefox Android with no issues. Please let me know if you have any issues on your browser and I'll be happy to work on it.
+
+It should work on both the old and new clients.
 
 ## Install
 
