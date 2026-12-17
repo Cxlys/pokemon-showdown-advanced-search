@@ -1,7 +1,7 @@
 # Showdown Advanced Search (userscript)
 
 Replaces the Pokemon list in Pokemon Showdown's teambuilder with an advanced
-search. Version 1.1.1. Works on both the
+search. Version 1.1.2. Works on both the
 current Showdown client and the new one (the Settings switch or /beta).
 
 ## Install (Tampermonkey, Chrome)
