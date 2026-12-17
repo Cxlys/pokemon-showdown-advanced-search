@@ -6,9 +6,9 @@ This project is an attempt at creating a more seamless search engine for Pokémo
 
 I'd like to take the start of this project to declare that this project was heavily developed using AI, notably Claude Opus 5.5, as part of an attempt to learn Agentic Engineering. Most code, including HTML/CSS and logic written in JavaScript was written by Claude with my oversight. Claude was also used in order to help making the syntax for the tool, and for debugging memory issues.
 
-Besides this, all ideas used in this project are mine, including the search functionality, filters, logical UI design and the syntax-based system. I also assisted in keeping Claude in check, mostly to make sure it was staying on the right path and not adding features and bloat that it should not be (at one point, it renamed all of the filters to shortened versions (i.e. Legendary -> Legend, Mythical -> Myth) with absolutely no prompting whatsoever, which was definitely fun to try to resolve.
+Besides this, all ideas used in this project are mine, including the search functionality, filters, logical UI design and the syntax-based system. I also assisted in keeping Claude in check, mostly to make sure it was staying on the right path and not adding features and bloat that it should not be.
 
-Either way, all jokes aside, this project is heavily vibe-coded, but all AI coding efforts went towards logic and UI via CSS. No art was generated for this project, nor any music or any other human-subjective media. All icons were part of the Font Awesome pack, and any avatars used were included in the Pokémon Showdown pack.
+Either way, this project is heavily vibe-coded, but all AI coding efforts went towards logic and UI via CSS. No art was generated for this project, nor any music or any other human-subjective media. All icons were part of the Font Awesome pack, and any avatars used were included in the Pokémon Showdown pack.
 
 ### How it works
 
