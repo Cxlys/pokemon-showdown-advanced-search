@@ -1661,24 +1661,40 @@
 		var dd = root.querySelector('.psas-dd-show');
 		if (dd) afterItemChange(dd); else runSearch();
 	}
+	// Adding a flag whose name is already one of yours warns first; Add or Enter
+	// again (same name and query) replaces it (the owner, 17 Dec 2026).
+	var pendingReplace = null;
 	function addCustomFlag(root) {
 		var name = root.querySelector('.psas-myname').value.trim();
 		var query = root.querySelector('.psas-myquery').value.trim();
 		var errBox = root.querySelector('.psas-myerr');
 		var msg = '';
-		var taken = CATEGORIES.some(function (c) { return id(c[0]) === id(name) || id(c[1]) === id(name); }) ||
-			IS_VALUES.indexOf(id(name)) >= 0 ||
-			settings.custom.some(function (f) { return id(f.name) === id(name); });
+		var builtIn = CATEGORIES.some(function (c) { return id(c[0]) === id(name) || id(c[1]) === id(name); }) ||
+			IS_VALUES.indexOf(id(name)) >= 0;
+		var existing = -1;
+		for (var i = 0; i < settings.custom.length; i++) if (id(settings.custom[i].name) === id(name)) existing = i;
 		if (!id(name)) msg = 'Give the flag a name.';
-		else if (taken) msg = 'That name is already used.';
+		else if (builtIn) msg = 'That name is used by a built-in flag.';
 		else if (!query) msg = 'Write a syntax query for it.';
 		else {
 			var parsed = parseSyntax(view.ctx, query);
 			if (parsed.errors.length) msg = 'The query has a problem: ' + parsed.errors[0].msg;
 			else if (!parsed.node) msg = 'The query needs at least one filter, not just sort: or group:.';
 		}
-		if (msg) { errBox.textContent = msg; return; }
-		settings.custom.push({ name: name, query: query });
+		if (msg) { pendingReplace = null; errBox.textContent = msg; return; }
+		if (existing >= 0) {
+			var key = id(name) + '\n' + query;
+			if (pendingReplace !== key) {
+				pendingReplace = key;
+				errBox.textContent = 'You already have a flag called "' + settings.custom[existing].name +
+					'". Press Add or Enter again to replace it.';
+				return;
+			}
+			settings.custom[existing] = { name: name, query: query };
+		} else {
+			settings.custom.push({ name: name, query: query });
+		}
+		pendingReplace = null;
 		saveSettings();
 		refreshSettings(root);
 	}

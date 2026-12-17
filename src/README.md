@@ -87,7 +87,9 @@ built-in Show flags you never use, and add your own flags: give a name and a
 syntax query (e.g. `Weather` = `a:drought or a:drizzle`). Your flags appear in
 the Show list and work in the Syntax tab as `is:weather`. Settings are saved
 in this browser (localStorage), so they stay after closing the tab. Click a flag's
-query in the list to copy it, even when it is too long to show in full.
+query in the list to copy it, even when it is too long to show in full. To change
+a flag, add it again with the same name: you get a warning, and Add (or Enter)
+a second time replaces it.
 
 ## Turn it off quickly
 In the browser console: `PSAS_DISABLED = true` (Showdown's own list comes
