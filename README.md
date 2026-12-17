@@ -42,7 +42,7 @@ Finally, the crème de la crème: syntax-based searching. This is based on Scryf
 
 <img width="525" height="311" alt="image including the syntax-based search mentioned prior" src="https://github.com/user-attachments/assets/d7603ccf-18ae-4bf3-b58c-bbe8c7f871ea" />
 
-I think you can see how this continues to improve. The syntax-based search allows for a sophisticated way of searching the database for any Pokémon you need for your team, whether you need a Grass-type with Trick Room and Aura Sphere or a Tailwind user that gets Quick Guard and has a speed tier higher than Incineroar.
+The list goes on. The syntax-based search allows for a sophisticated way of searching the database for any Pokémon you need for your team, whether you need a Grass-type with Trick Room and Aura Sphere or a Tailwind user that gets Quick Guard and has a speed tier higher than Incineroar.
 
 With the syntax-based searching, another thing you can do is to create **custom Show tags for your own client**. I've included a list of preset tags that come with the application, including whether or not a Pokémon is a Mega, a Legendary, a Mythical or an NFE. However, I understand that this can sometimes be insufficient. As such, not only do you have the ability to turn each of these off, but you can also create your own custom tags.
 
