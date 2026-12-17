@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Showdown Advanced Search
 // @namespace    https://play.pokemonshowdown.com/
-// @version      0.1.6
+// @version      0.1.7
 // @description  Replaces the Pokemon list in Pokemon Showdown's teambuilder with an advanced search: include/exclude filters, match all/any, base stat limits, multi-stat sorting, categories and tier ranges.
 // @match        https://play.pokemonshowdown.com/*
 // @match        https://*.psim.us/*
@@ -34,7 +34,7 @@
 (function () {
 	'use strict';
 
-	var VERSION = '0.1.6';
+	var VERSION = '0.1.7';
 	var LOG = '[Advanced Search]';
 
 	/*********************************************************
@@ -266,15 +266,23 @@
 		var qName = id(q.name);
 		if (qName && id(sp.name).indexOf(qName) < 0) return false;
 
+		// Ticked ("must be") categories: all of them, or any one with
+		// catMode 'any'. Crossed ones always hide.
+		var mustAny = q.catMode === 'any', mustCount = 0, mustHit = false;
 		for (var key in q.cats) {
 			var want = q.cats[key];
 			if (!want) continue;
 			var flag = categoryFlag(ctx, sp, key);
 			if (want === -1 && flag) return false;
-			if (want === 1 && !flag) return false;
+			if (want === 1) {
+				mustCount++;
+				if (flag) mustHit = true;
+				else if (!mustAny) return false;
+			}
 			// Hiding "Can Mega Evolve" also hides the Mega formes themselves.
 			if (key === 'canmega' && want === -1 && sp.isMega) return false;
 		}
+		if (mustAny && mustCount && !mustHit) return false;
 
 		if ((q.tierBest || q.tierWorst) && !EVO_TIERS[normTier(ctx.tierOf[sp.id])]) {
 			var r = tierRank(ctx.tierOf[sp.id]);
@@ -664,6 +672,7 @@
 	}
 	// Copy the Show dropdown (labels) into state.cats (keys) for the engine.
 	function syncCats() {
+		state.catMode = 'any'; // a Pokemon in any ticked category is shown (the owner, 17 Dec 2026)
 		state.cats = {};
 		for (var c = 0; c < CATEGORIES.length; c++) {
 			var v = state.show.items[CATEGORIES[c][1]];
