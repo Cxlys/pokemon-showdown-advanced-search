@@ -38,6 +38,7 @@ Finally, the crème de la crème: syntax-based searching. This is based on Scryf
 - For example, `t:fire` searches for only Pokémon that are Fire type. `-t:water` searches only for Pokémon that are NOT Water type.
 - `a:drizzle or a:drought` searches for Pokémon that have **either** the ability Drought or the ability Drizzle.
 - `(m:"trick room" and spe<=40) or (m:"tailwind" and (a:prankster or spe>=120))` searches for Pokémon that either have the move Trick Room and are below 40 base SPE, or have the move Tailwind and either the ability Prankster or a SPE stat over 120.
+- `(t:bug or t:water) and t:fire` searches for Pokémon that are dual Bug/Fire or Bug/Water type, demonstrating the use of ANY searches and ALL at the same time.
 
 <img width="525" height="311" alt="image including the syntax-based search mentioned prior" src="https://github.com/user-attachments/assets/d7603ccf-18ae-4bf3-b58c-bbe8c7f871ea" />
 
