@@ -1,7 +1,7 @@
 # Showdown Advanced Search (userscript)
 
 Replaces the Pokemon list in Pokemon Showdown's teambuilder with an advanced
-search. Version 0.5.1.
+search. Version 0.5.2.
 
 ## Install (Tampermonkey, Chrome)
 1. Make sure Tampermonkey can run scripts: right-click the Tampermonkey icon >
@@ -86,7 +86,8 @@ Open the info button (magnifier) and click Settings. There you can turn off
 built-in Show flags you never use, and add your own flags: give a name and a
 syntax query (e.g. `Weather` = `a:drought or a:drizzle`). Your flags appear in
 the Show list and work in the Syntax tab as `is:weather`. Settings are saved
-in this browser (localStorage), so they stay after closing the tab.
+in this browser (localStorage), so they stay after closing the tab. Click a flag's
+query in the list to copy it, even when it is too long to show in full.
 
 ## Turn it off quickly
 In the browser console: `PSAS_DISABLED = true` (Showdown's own list comes

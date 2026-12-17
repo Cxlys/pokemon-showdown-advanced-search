@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Showdown Advanced Search
 // @namespace    https://play.pokemonshowdown.com/
-// @version      0.5.1
+// @version      0.5.2
 // @description  Replaces the Pokemon list in Pokemon Showdown's teambuilder with an advanced search: include/exclude filters, match all/any, base stat limits, multi-stat sorting, categories, tier ranges and a typed syntax search.
 // @match        https://play.pokemonshowdown.com/*
 // @match        https://*.psim.us/*
@@ -34,7 +34,7 @@
 (function () {
 	'use strict';
 
-	var VERSION = '0.5.1';
+	var VERSION = '0.5.2';
 	var LOG = '[Advanced Search]';
 
 	/*********************************************************
@@ -914,6 +914,10 @@
 		'.psas-myflag{display:flex;align-items:center;gap:6px;margin:2px 0}',
 		'.psas-myflag code{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:8pt}',
 		'.psas-myflag .button{padding:0 4px}',
+		'.psas-mycopy{cursor:pointer;border-radius:2px}',
+		'.psas-mycopy:hover{background:rgba(127,127,127,.2)}',
+		'.psas-mycopy.copied{color:#1F6B1F;font-weight:bold}',
+		'.dark .psas-mycopy.copied{color:#8E8}',
 		'.psas-mynone{color:#888}',
 		'.psas-myadd{display:flex;gap:4px;margin-top:4px}',
 		'.psas-myname{width:80px}',
@@ -1639,7 +1643,7 @@
 		buf += '</div><div class="psas-sethead">My flags <small>(made from a syntax query; also usable as <code>is:name</code>)</small></div><div class="psas-mylist">';
 		if (!settings.custom.length) buf += '<div class="psas-mynone">None yet.</div>';
 		for (var f = 0; f < settings.custom.length; f++) {
-			buf += '<div class="psas-myflag"><b>' + esc(settings.custom[f].name) + '</b> <code>' + esc(settings.custom[f].query) + '</code>' +
+			buf += '<div class="psas-myflag"><b>' + esc(settings.custom[f].name) + '</b> <code class="psas-mycopy" data-i="' + f + '" title="Click to copy: ' + esc(settings.custom[f].query) + '">' + esc(settings.custom[f].query) + '</code>' +
 				'<button type="button" class="button psas-mydel" data-i="' + f + '" title="Delete this flag"><i class="fa fa-times"></i></button></div>';
 		}
 		buf += '</div><div class="psas-myadd"><input type="text" class="textbox psas-myname" maxlength="24" placeholder="Name" autocomplete="off" />' +
@@ -1679,8 +1683,10 @@
 		refreshSettings(root);
 	}
 
+	// btn is an icon button (its icon turns into a tick), or a function to call once copied.
 	function copyText(text, btn) {
 		function done() {
+			if (typeof btn === 'function') { btn(); return; }
 			var icon = btn.querySelector('i');
 			icon.className = 'fa fa-check';
 			setTimeout(function () { icon.className = 'fa fa-clipboard'; }, 1200);
@@ -1805,6 +1811,20 @@
 				return;
 			}
 			if (t.closest('.psas-myaddbtn')) { addCustomFlag(root); return; }
+			// Click a custom flag's query to copy it; long ones are cut off on screen (the owner).
+			if ((el = t.closest('.psas-mycopy'))) {
+				var flag = settings.custom[+el.getAttribute('data-i')], codeEl = el;
+				if (!flag) return;
+				copyText(flag.query, function () {
+					codeEl.textContent = 'Copied \u2713';
+					codeEl.classList.add('copied');
+					setTimeout(function () {
+						codeEl.textContent = flag.query;
+						codeEl.classList.remove('copied');
+					}, 1200);
+				});
+				return;
+			}
 			if ((el = t.closest('.psas-mydel'))) {
 				settings.custom.splice(+el.getAttribute('data-i'), 1);
 				saveSettings();
