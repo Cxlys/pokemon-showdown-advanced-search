@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Showdown Advanced Search
 // @namespace    https://play.pokemonshowdown.com/
-// @version      0.4.0
+// @version      0.5.0
 // @description  Replaces the Pokemon list in Pokemon Showdown's teambuilder with an advanced search: include/exclude filters, match all/any, base stat limits, multi-stat sorting, categories, tier ranges and a typed syntax search.
 // @match        https://play.pokemonshowdown.com/*
 // @match        https://*.psim.us/*
@@ -34,7 +34,7 @@
 (function () {
 	'use strict';
 
-	var VERSION = '0.4.0';
+	var VERSION = '0.5.0';
 	var LOG = '[Advanced Search]';
 
 	/*********************************************************
@@ -73,6 +73,34 @@
 		['moves', 'Moves'],
 	];
 	var CHUNK = 60; // result rows rendered per batch
+
+	/*********************************************************
+	 * Settings, saved in this browser (localStorage)
+	 * - hidden: built-in Show categories the owner of the browser turned off
+	 * - custom: their own Show flags: { name, query } (a syntax query)
+	 *********************************************************/
+	var SETTINGS_KEY = 'psas-settings';
+	function loadSettings() {
+		var st = null;
+		try { st = JSON.parse(window.localStorage.getItem(SETTINGS_KEY) || 'null'); } catch (err) {}
+		if (!st || typeof st !== 'object') st = {};
+		if (!Array.isArray(st.hidden)) st.hidden = [];
+		if (!Array.isArray(st.custom)) st.custom = [];
+		st.custom = st.custom.filter(function (f) { return f && typeof f.name === 'string' && typeof f.query === 'string'; });
+		return st;
+	}
+	var settings = loadSettings();
+	function saveSettings() {
+		try { window.localStorage.setItem(SETTINGS_KEY, JSON.stringify({ hidden: settings.hidden, custom: settings.custom })); } catch (err) {}
+	}
+	function customKey(name) { return 'my:' + id(name); }
+	// The Show list: built-in categories that aren't turned off, then custom flags.
+	function allCategories() {
+		var out = [];
+		for (var c = 0; c < CATEGORIES.length; c++) if (settings.hidden.indexOf(CATEGORIES[c][0]) < 0) out.push(CATEGORIES[c]);
+		for (var f = 0; f < settings.custom.length; f++) out.push([customKey(settings.custom[f].name), settings.custom[f].name]);
+		return out;
+	}
 
 	function defaultState() {
 		return {
@@ -258,7 +286,25 @@
 		case 'nfe': return !!sp.nfe && !!sp.prevo;
 		case 'lc': return !!sp.nfe && !sp.prevo;
 		}
+		if (key.indexOf('my:') === 0) return customFlag(ctx, sp, key);
 		return false;
+	}
+
+	// A custom Show flag: its saved syntax query, parsed once per format.
+	var customDepth = 0;
+	function customFlag(ctx, sp, key) {
+		var cache = ctx.custom || (ctx.custom = {});
+		if (!(key in cache)) {
+			var flag = null;
+			for (var i = 0; i < settings.custom.length; i++) if (customKey(settings.custom[i].name) === key) flag = settings.custom[i];
+			cache[key] = flag ? parseSyntax(ctx, flag.query).node : false;
+		}
+		var node = cache[key];
+		if (node === false) return false;   // flag was deleted
+		if (!node) return true;              // empty query
+		if (customDepth > 4) return false;   // a flag that uses itself
+		customDepth++;
+		try { return evalNode(ctx, node, sp); } finally { customDepth--; }
 	}
 
 	// Include/exclude list with match ALL / ANY for the included items.
@@ -583,8 +629,11 @@
 			r = resolveName(value, allNames(window.BattleMovedex, getMoveList(ctx)), getMoveList(ctx), 'move');
 			return r.error ? r : { node: { t: 'move', v: r.name } };
 		case 'is':
-			r = resolveName(value, IS_VALUES, IS_VALUES, 'is: value');
-			return r.error ? r : { node: { t: 'is', v: r.name } };
+			var myIds = settings.custom.map(function (f) { return id(f.name); });
+			var isList = IS_VALUES.concat(myIds);
+			r = resolveName(value, isList, isList, 'is: value');
+			if (r.error) return r;
+			return { node: { t: 'is', v: IS_VALUES.indexOf(r.name) >= 0 ? r.name : 'my:' + r.name } };
 		case 'egg':
 			r = resolveName(value, dexValues(ctx, 'eggGroups'), dexValues(ctx, 'eggGroups'), 'egg group');
 			return r.error ? r : { node: { t: 'egg', v: r.name } };
@@ -790,7 +839,7 @@
 		group(st.abilities, 'a');
 		group(st.moves, 'm');
 		var cats = {};
-		for (var c in (st.cats || {})) cats[c] = st.cats[c];
+		for (var c in (st.cats || {})) cats[c.indexOf('my:') === 0 ? c.slice(3) : c] = st.cats[c];
 		group({ mode: st.catMode || 'all', items: cats }, 'is');
 		if (st.tierWorst) parts.push('tier>=' + id(st.tierWorst));
 		if (st.tierBest) parts.push('tier<=' + id(st.tierBest));
@@ -847,10 +896,25 @@
 		'.psas-infopop{position:absolute;top:100%;right:0;z-index:50;margin-top:2px;padding:6px 10px;white-space:nowrap;background:#FDFDFD;border:1px solid #888;border-radius:4px;box-shadow:0 3px 8px rgba(0,0,0,.3);color:#000;font-size:9pt}',
 		'.dark .psas-infopop{background:#2A2A2A;border-color:#666;color:#DDD}',
 		'.psas-infopop p{margin:2px 0}',
-		'.psas-about{display:flex;align-items:center;gap:10px;padding-right:44px}',
+		'.psas-about{position:relative;display:flex;align-items:center;gap:10px;padding-right:44px}',
+		'.psas-settings{margin-top:6px;border-top:1px solid #CCC;padding-top:4px;white-space:normal;width:300px;max-width:100%}',
+		'.dark .psas-settings{border-color:#555}',
+		'.psas-settoggle{padding:1px 6px}',
+		'.psas-sethead{font-weight:bold;margin:6px 0 2px 0}',
+		'.psas-sethead small{font-weight:normal;color:#888}',
+		'.psas-setflags{display:flex;flex-wrap:wrap;gap:2px 10px}',
+		'.psas-setflags label{white-space:nowrap}',
+		'.psas-myflag{display:flex;align-items:center;gap:6px;margin:2px 0}',
+		'.psas-myflag code{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:8pt}',
+		'.psas-myflag .button{padding:0 4px}',
+		'.psas-mynone{color:#888}',
+		'.psas-myadd{display:flex;gap:4px;margin-top:4px}',
+		'.psas-myname{width:80px}',
+		'.psas-myquery{flex:1;min-width:0}',
+		'.psas-myerr{color:#B33;font-size:8pt;margin-top:2px}',
 		'.psas-avatarbox{flex:none;width:80px;height:80px;border:1px solid #AAA;border-radius:4px;background:rgba(127,127,127,.12)}',
 		'.psas-avatarbox img{display:block;width:80px;height:80px}',
-		'.psas-links{position:absolute;right:6px;bottom:4px;display:flex;gap:7px}',
+		'.psas-links{position:absolute;right:0;bottom:0;display:flex;gap:7px}',
 		'.psas-link{font-size:11pt;color:inherit;opacity:.7;text-decoration:none}',
 		'.psas-link:hover{opacity:1}',
 		'.psas-link .fa-coffee:hover{color:#29ABE0}',
@@ -1237,8 +1301,9 @@
 
 	function chipsHTML() {
 		var buf = '';
-		for (var c = 0; c < CATEGORIES.length; c++) {
-			var label = CATEGORIES[c][1], v = state.show.items[label];
+		var cats = allCategories();
+		for (var c = 0; c < cats.length; c++) {
+			var label = cats[c][1], v = state.show.items[label];
 			if (!v) continue;
 			buf += '<button type="button" class="button psas-chip' + catClass(v) + '" data-v="' + esc(label) + '" title="' +
 				(v === 1 ? 'Only showing: ' : 'Hiding: ') + esc(label) + ' (click to remove)">' +
@@ -1265,14 +1330,15 @@
 	function syncCats() {
 		state.catMode = state.show.mode; // ALL (default) or ANY of the ticked categories
 		state.cats = {};
-		for (var c = 0; c < CATEGORIES.length; c++) {
-			var v = state.show.items[CATEGORIES[c][1]];
-			if (v) state.cats[CATEGORIES[c][0]] = v;
+		var cats = allCategories();
+		for (var c = 0; c < cats.length; c++) {
+			var v = state.show.items[cats[c][1]];
+			if (v) state.cats[cats[c][0]] = v;
 		}
 	}
 
 	function optionsFor(ctx, key) {
-		if (key === 'show') return CATEGORIES.map(function (c) { return c[1]; });
+		if (key === 'show') return allCategories().map(function (c) { return c[1]; });
 		if (key === 'types') return ctx.types;
 		if (key === 'abilities') return ctx.abilities;
 		return getMoveList(ctx);
@@ -1519,6 +1585,7 @@
 			row('<code>garch</code>, <code>n:garch</code>', 'name contains') +
 			row('<code>is:canmega</code>', 'legendary, mythical, mega, canmega, nfe, lc, paradox, gmax, requireditem, regional, ultrabeast, restricted, sublegendary') +
 			row('<code>egg:dragon</code>, <code>color:red</code>', 'egg group, colour') +
+			row('<code>is:myflag</code>', 'one of your own flags (info button \u203a Settings)') +
 			row('<code>gender:genderless</code>', 'male, female, genderless, mixed') +
 			row('<code>regional-form:alola</code>', 'regional form (short: form:): alola, galar, hisui, paldea') +
 			row('<code>required-item:"griseous core"</code>', 'needs this held item') +
@@ -1546,10 +1613,62 @@
 			'<div class="psas-avatarbox"><img src="' + esc(avatarURL()) + '" alt="" width="80" height="80" /></div>' +
 			'<div class="psas-abouttext"><p><strong>Showdown Advanced Search</strong></p>' +
 			'<p>Version ' + esc(VERSION) + '</p><p>Created by rue.swarm</p>' +
-			'<p><small>Adds an advanced Pok\u00e9mon search to the teambuilder.</small></p></div></div>' +
+			'<p><small>Adds an advanced Pok\u00e9mon search to the teambuilder.</small></p></div>' +
 			'<span class="psas-links">' +
 			'<a class="psas-link" href="https://github.com/Cxlys" target="_blank" rel="noopener noreferrer" title="GitHub"><i class="fa fa-github"></i></a>' +
-			'<a class="psas-link" href="https://ko-fi.com/" target="_blank" rel="noopener noreferrer" title="Ko-fi"><i class="fa fa-coffee"></i></a></span>';
+			'<a class="psas-link" href="https://ko-fi.com/" target="_blank" rel="noopener noreferrer" title="Ko-fi"><i class="fa fa-coffee"></i></a></span></div>' +
+			'<div class="psas-settings"><button type="button" class="button psas-settoggle"><i class="fa fa-caret-right"></i> Settings</button>' +
+			'<div class="psas-setbody" style="display:none">' + settingsBodyHTML() + '</div></div>';
+	}
+
+	// Settings (collapsed until opened): which built-in Show flags appear, and
+	// the user's own flags made from a syntax query.
+	function settingsBodyHTML() {
+		var buf = '<div class="psas-sethead">Built-in Show flags</div><div class="psas-setflags">';
+		for (var c = 0; c < CATEGORIES.length; c++) {
+			var k = CATEGORIES[c][0];
+			buf += '<label><input type="checkbox" class="psas-setflag" data-k="' + k + '"' + (settings.hidden.indexOf(k) < 0 ? ' checked' : '') + ' /> ' + esc(CATEGORIES[c][1]) + '</label>';
+		}
+		buf += '</div><div class="psas-sethead">My flags <small>(made from a syntax query; also usable as <code>is:name</code>)</small></div><div class="psas-mylist">';
+		if (!settings.custom.length) buf += '<div class="psas-mynone">None yet.</div>';
+		for (var f = 0; f < settings.custom.length; f++) {
+			buf += '<div class="psas-myflag"><b>' + esc(settings.custom[f].name) + '</b> <code>' + esc(settings.custom[f].query) + '</code>' +
+				'<button type="button" class="button psas-mydel" data-i="' + f + '" title="Delete this flag"><i class="fa fa-times"></i></button></div>';
+		}
+		buf += '</div><div class="psas-myadd"><input type="text" class="textbox psas-myname" maxlength="24" placeholder="Name" autocomplete="off" />' +
+			'<input type="text" class="textbox psas-myquery" placeholder="Syntax, e.g. a:drought or a:drizzle" value="' + esc(state.syntaxRun || '') + '" autocomplete="off" spellcheck="false" />' +
+			'<button type="button" class="button psas-myaddbtn">Add</button></div><div class="psas-myerr"></div>';
+		return buf;
+	}
+	function refreshSettings(root) {
+		var body = root.querySelector('.psas-setbody');
+		if (body) body.innerHTML = settingsBodyHTML();
+		if (view && view.ctx) view.ctx.custom = {};
+		// Drop Show picks that are no longer in the list.
+		var labels = allCategories().map(function (c) { return c[1]; });
+		for (var lbl in state.show.items) if (labels.indexOf(lbl) < 0) delete state.show.items[lbl];
+		var dd = root.querySelector('.psas-dd-show');
+		if (dd) afterItemChange(dd); else runSearch();
+	}
+	function addCustomFlag(root) {
+		var name = root.querySelector('.psas-myname').value.trim();
+		var query = root.querySelector('.psas-myquery').value.trim();
+		var errBox = root.querySelector('.psas-myerr');
+		var msg = '';
+		var taken = CATEGORIES.some(function (c) { return id(c[0]) === id(name) || id(c[1]) === id(name); }) ||
+			IS_VALUES.indexOf(id(name)) >= 0 ||
+			settings.custom.some(function (f) { return id(f.name) === id(name); });
+		if (!id(name)) msg = 'Give the flag a name.';
+		else if (taken) msg = 'That name is already used.';
+		else if (!query) msg = 'Write a syntax query for it.';
+		else {
+			var errs = parseSyntax(view.ctx, query).errors;
+			if (errs.length) msg = 'The query has a problem: ' + errs[0].msg;
+		}
+		if (msg) { errBox.textContent = msg; return; }
+		settings.custom.push({ name: name, query: query });
+		saveSettings();
+		refreshSettings(root);
 	}
 
 	function copyText(text, btn) {
@@ -1670,6 +1789,20 @@
 				copyText(sxText, el);
 				return;
 			}
+			if ((el = t.closest('.psas-settoggle'))) {
+				var sbody = el.parentNode.querySelector('.psas-setbody');
+				var opening = sbody.style.display === 'none';
+				sbody.style.display = opening ? '' : 'none';
+				el.querySelector('i').className = 'fa fa-caret-' + (opening ? 'down' : 'right');
+				return;
+			}
+			if (t.closest('.psas-myaddbtn')) { addCustomFlag(root); return; }
+			if ((el = t.closest('.psas-mydel'))) {
+				settings.custom.splice(+el.getAttribute('data-i'), 1);
+				saveSettings();
+				refreshSettings(root);
+				return;
+			}
 			if ((el = t.closest('.psas-info'))) {
 				var wrap = el.parentNode, open = wrap.querySelector('.psas-infopop');
 				if (open) { wrap.removeChild(open); return; }
@@ -1702,7 +1835,8 @@
 				cv = cv === 0 ? -1 : cv === -1 ? 1 : 0;
 				if (cv) state.cats[ck] = cv; else delete state.cats[ck];
 				var label = '';
-				for (var c = 0; c < CATEGORIES.length; c++) if (CATEGORIES[c][0] === ck) label = CATEGORIES[c][1];
+				var allc = allCategories();
+				for (var c = 0; c < allc.length; c++) if (allc[c][0] === ck) label = allc[c][1];
 				el.className = 'button psas-cat' + catClass(cv);
 				el.textContent = catText(label, cv);
 				runSearch();
@@ -1750,6 +1884,14 @@
 				runSearch();
 				return;
 			}
+			if (t.classList.contains('psas-setflag')) {
+				var fk = t.getAttribute('data-k'), at = settings.hidden.indexOf(fk);
+				if (t.checked && at >= 0) settings.hidden.splice(at, 1);
+				if (!t.checked && at < 0) settings.hidden.push(fk);
+				saveSettings();
+				refreshSettings(root);
+				return;
+			}
 			if (t.classList.contains('psas-tierbest')) {
 				state.tierBest = t.value;
 				runSearch();
@@ -1795,6 +1937,12 @@
 				if (state[ddKey].items[v] !== 1) state[ddKey].items[v] = 1;
 				e.target.value = '';
 				afterItemChange(ddEl);
+				return;
+			}
+			if (e.key === 'Enter' && (e.target.classList.contains('psas-myname') || e.target.classList.contains('psas-myquery'))) {
+				e.preventDefault();
+				e.stopPropagation();
+				addCustomFlag(root);
 				return;
 			}
 			// Enter in the Syntax box runs the query (it never adds a Pokemon).
