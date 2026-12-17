@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Showdown Advanced Search
 // @namespace    https://play.pokemonshowdown.com/
-// @version      0.5.0
+// @version      0.5.1
 // @description  Replaces the Pokemon list in Pokemon Showdown's teambuilder with an advanced search: include/exclude filters, match all/any, base stat limits, multi-stat sorting, categories, tier ranges and a typed syntax search.
 // @match        https://play.pokemonshowdown.com/*
 // @match        https://*.psim.us/*
@@ -34,7 +34,7 @@
 (function () {
 	'use strict';
 
-	var VERSION = '0.5.0';
+	var VERSION = '0.5.1';
 	var LOG = '[Advanced Search]';
 
 	/*********************************************************
@@ -924,7 +924,6 @@
 		'.psas-links{position:absolute;right:0;bottom:0;display:flex;gap:7px}',
 		'.psas-link{font-size:11pt;color:inherit;opacity:.7;text-decoration:none}',
 		'.psas-link:hover{opacity:1}',
-		'.psas-link .fa-coffee:hover{color:#29ABE0}',
 		'.psas-pop{position:absolute;top:100%;left:0;z-index:50;width:270px;margin-top:2px;padding:5px;background:#FDFDFD;border:1px solid #888;border-radius:4px;box-shadow:0 3px 8px rgba(0,0,0,.3);color:#000}',
 		'.dark .psas-pop{background:#2A2A2A;border-color:#666;color:#DDD}',
 		'.psas-pop-head{display:flex;gap:4px;margin-bottom:4px}',
@@ -1622,8 +1621,7 @@
 			'<p>Version ' + esc(VERSION) + '</p><p>Created by rue.swarm</p>' +
 			'<p><small>Adds an advanced Pok\u00e9mon search to the teambuilder.</small></p></div>' +
 			'<span class="psas-links">' +
-			'<a class="psas-link" href="https://github.com/Cxlys" target="_blank" rel="noopener noreferrer" title="GitHub"><i class="fa fa-github"></i></a>' +
-			'<a class="psas-link" href="https://ko-fi.com/" target="_blank" rel="noopener noreferrer" title="Ko-fi"><i class="fa fa-coffee"></i></a></span></div>' +
+			'<a class="psas-link" href="https://github.com/Cxlys" target="_blank" rel="noopener noreferrer" title="GitHub"><i class="fa fa-github"></i></a></span></div>' +
 			'<div class="psas-settings"><button type="button" class="button psas-settoggle"><i class="fa fa-caret-right"></i> Settings</button>' +
 			'<div class="psas-setbody" style="display:none">' + settingsBodyHTML() + '</div></div>';
 	}
