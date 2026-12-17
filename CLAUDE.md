@@ -50,7 +50,7 @@ Filter UI (visual builder now; a Scryfall-style typed syntax is a maybe-later):
   abilities). Picking several, e.g. Intimidate + Rock Head, means the Pokemon
   must have them.
 - **Moves:** dropdown of checkboxes with a text search box.
-- **Sort:** choose how to sort, e.g. highest Special Attack. the owner also wants
+- **Sort:** choose how to sort, e.g. highest Special Attack. The owner also wants
   to sort by more than one stat at once, e.g. "high SpA but low Speed": a
   Pokemon with high SpA and low Spe at the top, one with equal values in the
   middle.
@@ -75,7 +75,7 @@ Filter UI (visual builder now; a Scryfall-style typed syntax is a maybe-later):
 - Layout (v0.1.1): Name has its own row; the Types / Abilities / Moves
   dropdowns sit on a "Filters" row. The filter panel stays above the
   results list (the owner rejected moving the filters into the top set box).
-- Layout rule (the owner): avoid wrapping and keep the pane size steady.
+- Layout rule from the owner: avoid wrapping and keep the pane size steady.
 - Layout as of v0.1.7: the Name box fills its row. The Filters and Show
   rows never wrap. The panel width matches the set box above when chat is
   hidden. "Group by tier" sits on its own line at the bottom. Reset buttons
@@ -170,19 +170,18 @@ Filter UI (visual builder now; a Scryfall-style typed syntax is a maybe-later):
 - **Repo / version control:** git, local only (no remote). `main` holds
   docs. Feature work goes on `feature/<name>` branches, merged to `main` once
   the owner confirms the feature works, then a new branch for the next feature.
-  the owner's rule: each thread creates a branch per feature, finishes it, closes
+  The owner's rule: each thread creates a branch per feature, finishes it, closes
   it. Only one thread works on a feature branch at a time (shared folder).
 
 ## Current state
-- v0.1.3 userscript in `src/`, merged into `main` (merge commit 579e65f).
+- v0.1.3 userscript in `src/`, merged into `main` (merge commit 0d35d34).
   All feature branches are merged and deleted; only `main` remains.
   Install steps in `src/README.md`.
-- `feature/layout-polish` is checked out at v0.1.8 (74c210a), not merged
+- `feature/layout-polish` is checked out at v0.1.8 (ee88716), not merged
   into `main` yet.
-- Research notes live in `research/`.
+- Research notes live in `research/` (local only, ignored by git).
 
 ## Working rules
-- All work and file changes happen in this folder:
-  `C:\path\to\Pokemon Showdown Advanced Search Plugin`
-  on the owner's PC (the dev PC).
+- All work and file changes happen in the project folder (the root
+  of this repository) on the owner's PC.
 - Keep this file up to date when decisions are made or structure changes.
