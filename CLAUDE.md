@@ -67,9 +67,18 @@ Filter UI (visual builder now; a Scryfall-style typed syntax is a maybe-later):
   (NOT per item), e.g. has Trick Room but not Tailwind. Interaction (the owner,
   17 Dec 2026, as of v0.1.1): left-click includes (tick), right-click
   excludes (red cross). No cycling: clicking again the same way clears the
-  item. Enter in a dropdown's search box includes the top match.
+  item. Enter in a dropdown's search box includes the top match (the hint
+  text for this was removed in v0.1.2; the behaviour stays).
+- Dropdown buttons (v0.1.2) show type icons for selected types. With more
+  than 2 selections the button shows a count instead. 3+ types with Match
+  ALL shows the ??? type icon.
 - Layout (v0.1.1): Name has its own row; the Types / Abilities / Moves
-  dropdowns sit on a "Filters" row.
+  dropdowns sit on a "Filters" row. The filter panel stays above the
+  results list (the owner rejected moving the filters into the top set box).
+- Column header sort row above the results (v0.1.2): Name, Types,
+  Abilities, HP, Atk, Def, SpA, SpD, Spe, BST. Click once to sort (stats
+  highest first), again to reverse, a third time for off. It takes priority
+  over the base stat row arrows.
 - Two tabs/headers at the top of the search panel: "Advanced search" (the
   visual filter builder, built now) and "Syntax search" (Scryfall-style typed
   query). Syntax tab is a placeholder only for now; implement it later on
@@ -77,13 +86,17 @@ Filter UI (visual builder now; a Scryfall-style typed syntax is a maybe-later):
 - Stat filters (confirmed by the owner, 17 Dec 2026): greater-than and less-than
   limits on stats, e.g. Spe >= 100.
 - Tier range filter, e.g. "UU or higher" (part of the owner's original spec).
+  As of v0.1.2 it no longer offers NFE / LC / LC Uber (those are covered by
+  the category toggles).
 - Base stats section (confirmed): its own section, not a dropdown. One row
   per condition: stat (HP, Atk, Def, SpA, SpD, Spe, BST) + comparator
-  (< / = / >, or >= / <=) + number box. Multiple rows allowed.
-- Category toggles (confirmed): Legendary, Mythical, Mega, Can Mega Evolve,
-  NFE, Paradox. Each cycles off -> X (hide) -> ! (must be) -> off; first
-  click goes to X because hiding is the common case.
-
+  (< / = / >, or >= / <=) + number box. One filter per line; multiple
+  lines allowed.
+- Category toggles ("Show", confirmed; list as of v0.1.2): Legendary,
+  Mythical, Mega, Can Mega Evolve, NFE (middle stage), Little Cup (first
+  stage that can evolve), Paradox. Each cycles off -> X (hide) -> ! (must
+  be) -> off; first click goes to X because hiding is the common case.
+  Hiding Can Mega Evolve also hides Mega formes.
 - Sort control on each stat row (confirmed): cycles off -> up arrow (highest
   first) -> down arrow (lowest first). A stat can be sorted with no filter
   value (e.g. Spe >= 100 sorted by Spe, or just sort by SpA). Several sorted
@@ -145,8 +158,10 @@ Filter UI (visual builder now; a Scryfall-style typed syntax is a maybe-later):
   it. Only one thread works on a feature branch at a time (shared folder).
 
 ## Current state
-- v0.1.1 userscript in `src/` on branch `feature/advanced-search-v1`
-  (commit 4b2a5dc).
+- v0.1.2 userscript in `src/` on branch `feature/search-fixes`
+  (commit 754cb64). v0.1.1 was 4b2a5dc on `feature/advanced-search-v1`.
+- Undecided experiments on branches `feature/show-dropdown` and
+  `feature/stat-box`.
   Install steps in `src/README.md`.
 - Research notes live in `research/`.
 
