@@ -81,6 +81,12 @@ Tampermonkey checks for updates automatically. To update straight away, open the
 ### Manual install
 If the install page doesn't appear, copy the script's contents, open the Tampermonkey Dashboard, click **+** (Create a new script), paste over the template and save.
 
+## Planned Additional Features
+I'm happy with how it is currently, however, I'm more than happy to be proven wrong. 
+- One thing I had thought about adding is experimental features like Pikalytics rankings, so you can search for only Pokémon that are lower than 5% usage, for example. However, that would involve introducing a new endpoint to the project, so I don't want to do this just yet.
+- Another thing I thought about is 'resists' and 'weak to' flags, however, this can be effectively done using syntax, so I haven't implemented this for now.
+- Finally, I also thought about implementation with the damage calculator, perhaps allowing for searches where you can look for a Pokémon that lives a certain hit (i.e. Kingambit's Sucker Punch with Black Glasses). However, there are a few things that make this complex (i.e. EVs, IVs \[in older formats\], extra endpoints) so I haven't done this just yet.
+
 ## Credits
 - **[Pokémon Showdown](https://github.com/smogon/pokemon-showdown-client)** by Guangcong Luo and contributors. This script builds on Showdown's client and its data (Pokédex, learnsets and teambuilder tables).
 - **[Smogon](https://www.smogon.com/)** for the tiers and formats used throughout.
