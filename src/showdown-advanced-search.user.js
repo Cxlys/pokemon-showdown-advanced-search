@@ -886,8 +886,6 @@
 	 *********************************************************/
 
 	var CSS = [
-		// New client, Settings toggle: hide its own search box while our panel is open.
-		'.psas-nonative div:has(+ .set-searchresults .psas-dexlist) .searchboxwrapper{display:none}',
 		'.psas-dexlist{list-style:none;margin:0;padding:0}',
 		// New client on a narrow screen: the rows are wider than the list and scroll
 		// sideways; the panel stays put (fitWidth keeps it to the visible width).
@@ -2381,11 +2379,37 @@
 			remount: function () { mountNew(comp); },
 			// Show or hide the "Search species or filter by type..." box above the
 			// list, per the Settings toggle (the owner, 17 Dec 2026).
-			nativeBox: applyNativeBox,
+			nativeBox: function () { applyNativeBox(comp); },
 		};
 	}
-	function applyNativeBox() {
-		document.documentElement.classList.toggle('psas-nonative', !settings.nativeBox);
+	// The box sits above the list, and the list is placed at a fixed distance
+	// from the top. So when hiding the box, move the list up by the box's
+	// height, so our panel fills the space (the owner, 17 Dec 2026).
+	function nativeWrap(comp) {
+		var prev = comp.base && comp.base.previousElementSibling;
+		return prev && prev.querySelector('.searchboxwrapper');
+	}
+	function applyNativeBox(comp) {
+		var wrap = nativeWrap(comp), base = comp.base;
+		if (!wrap || !base) return;
+		if (settings.nativeBox) { restoreNativeBox(comp); return; }
+		if (wrap.style.display === 'none') return;
+		// Showdown may have redrawn the box (a new, visible one): measure only once.
+		if (!base.psasLifted) {
+			var h = wrap.offsetHeight;
+			var top = parseFloat(getComputedStyle(base).top) || 0;
+			if (getComputedStyle(base).position === 'absolute' && h) base.style.top = Math.max(0, top - h) + 'px';
+			base.psasLifted = true;
+		}
+		wrap.style.display = 'none';
+	}
+	function restoreNativeBox(comp) {
+		var wrap = nativeWrap(comp), base = comp.base;
+		if (wrap) wrap.style.display = '';
+		if (base && base.psasLifted) {
+			base.style.top = '';
+			base.psasLifted = false;
+		}
 	}
 	function prepareEngineNew(search) {
 		var ts = search.typedSearch;
@@ -2406,6 +2430,7 @@
 		runSearch();
 	}
 	function unmountNew(comp) {
+		restoreNativeBox(comp);
 		var ul = comp.base && comp.base.querySelector('.dexlist.psas-dexlist');
 		if (ul) {
 			ul.classList.remove('psas-dexlist');
@@ -2432,6 +2457,7 @@
 	}
 	// Called instead of PSSearchResults.updateDOM for the Pokemon list.
 	function showNewChart(comp) {
+		applyNativeBox(comp);
 		var search = comp.props.search;
 		var nativeVal = search.query || '';
 		var ts = search.typedSearch;
@@ -2476,7 +2502,6 @@
 		};
 		updateDOM.psas = true;
 		PSR.prototype.updateDOM = updateDOM;
-		applyNativeBox();
 		var origScrollSelected = PSR.prototype.scrollSelectedResult;
 		PSR.prototype.scrollSelectedResult = function () {
 			if (view && view.client.comp === this && view.rows) return scrollToSelection(this);
