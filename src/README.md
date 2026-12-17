@@ -1,7 +1,7 @@
 # Showdown Advanced Search (userscript)
 
 Replaces the Pokemon list in Pokemon Showdown's teambuilder with an advanced
-search. Version 0.1.1.
+search. Version 0.1.2.
 
 ## Install (Tampermonkey, Chrome)
 1. Make sure Tampermonkey can run scripts: right-click the Tampermonkey icon >
@@ -33,16 +33,24 @@ Pokemon list now has a search panel on top:
 - **Name**: part of a name. Typing in Showdown's own Pokemon box also fills it.
 - **Types / Abilities / Moves** (on the Filters row): dropdowns with a filter
   box. Left-click an item to include it (tick), right-click to exclude it
-  (cross); click again to clear. Enter in the filter box includes the top item.
+  (cross); click again to clear. Selected types show as type icons; with more
+  than 2 selections the button just says how many (or shows the "???" type for
+  3+ types that must all match, which no Pokemon can).
   **Match ALL / Match ANY** sets whether a Pokemon needs every ticked item or
   just one.
-- **Show**: Legendary, Mythical, Mega, Can Mega Evolve, NFE, Paradox. Click to
-  cycle hide (cross) > must be (!) > off.
+- **Show**: Legendary, Mythical, Mega, Can Mega Evolve, NFE, Little Cup,
+  Paradox. Click to cycle hide (cross) > must be (!) > off. Hiding Can Mega
+  Evolve also hides the Mega formes. NFE = middle evolution stage, Little Cup =
+  first stage that can still evolve.
 - **Tier**: from / to range, e.g. from "highest" to "UU" = UU or higher.
-  **Group by tier** keeps tier headers on, even when sorting.
-- **Base stats**: add rows like `Spe >= 100`. The arrow button sorts by that
-  stat (up = highest first, down = lowest first). Several sorted rows combine,
-  e.g. SpA up + Spe down puts high-SpA, low-Speed Pokemon first.
+  **Group by tier** keeps tier headers on, even when sorting. NFE and LC are
+  not in this range; use the Show buttons for them.
+- **Column headers** above the results (Name, Types, Abilities, HP ... BST)
+  sort like Showdown's own: click once (stats highest first), again to reverse,
+  a third time to turn off.
+- **Base stats**: add rows like `Spe >= 100`, one per line. The arrow button
+  sorts by that stat (up = highest first, down = lowest first). Several sorted
+  rows combine, e.g. SpA up + Spe down puts high-SpA, low-Speed Pokemon first.
 - **Reset** clears all filters. The count shows how many legal Pokemon match.
 - Click a result (or press Enter in a name box) to put it on the team.
 

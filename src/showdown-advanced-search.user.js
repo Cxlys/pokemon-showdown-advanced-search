@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Showdown Advanced Search
 // @namespace    https://play.pokemonshowdown.com/
-// @version      0.1.1
+// @version      0.1.2
 // @description  Replaces the Pokemon list in Pokemon Showdown's teambuilder with an advanced search: include/exclude filters, match all/any, base stat limits, multi-stat sorting, categories and tier ranges.
 // @match        https://play.pokemonshowdown.com/*
 // @match        https://*.psim.us/*
@@ -34,7 +34,7 @@
 (function () {
 	'use strict';
 
-	var VERSION = '0.1.1';
+	var VERSION = '0.1.2';
 	var LOG = '[Advanced Search]';
 
 	/*********************************************************
@@ -52,6 +52,7 @@
 		['mega', 'Mega'],
 		['canmega', 'Can Mega Evolve'],
 		['nfe', 'NFE'],
+		['lc', 'Little Cup'],
 		['paradox', 'Paradox'],
 	];
 	// Lower number = stronger tier. Doubles tiers share the singles scale.
@@ -61,6 +62,9 @@
 		RUBL: 5, RU: 6, NUBL: 7, NU: 8, DNU: 8, PUBL: 9, PU: 10, ZUBL: 11, ZU: 12,
 		NFE: 13, 'LC Uber': 14, LC: 15,
 	};
+	// Not-fully-evolved tiers are left out of the tier range; the NFE and
+	// Little Cup buttons under Show handle them instead (the owner, 17 Dec 2026).
+	var EVO_TIERS = { NFE: 1, LC: 1, 'LC Uber': 1 };
 	var DROPDOWNS = [
 		['types', 'Types'],
 		['abilities', 'Abilities'],
@@ -77,6 +81,7 @@
 			moves: { mode: 'all', items: {} },
 			stats: [],                              // { stat, cmp, value, sort: 0 | 1 (high first) | -1 (low first) }
 			cats: {},                               // { key: -1 (hide) | 1 (must be) }
+			colSort: null,                          // { col, dir: 1 | -1 } from the column headers
 			tierBest: '',
 			tierWorst: '',
 			group: true,
@@ -222,7 +227,11 @@
 		case 'paradox': return tagsOf(ctx, sp).indexOf('Paradox') >= 0;
 		case 'mega': return !!sp.isMega;
 		case 'canmega': return !sp.isMega && !!ctx.canMega[sp.id];
-		case 'nfe': return !!sp.nfe;
+		// GUESS: by evolution stage, so it works in every format. NFE = middle
+		// stage (evolves and has a pre-evolution); Little Cup = first stage that
+		// can still evolve.
+		case 'nfe': return !!sp.nfe && !!sp.prevo;
+		case 'lc': return !!sp.nfe && !sp.prevo;
 		}
 		return false;
 	}
@@ -262,9 +271,11 @@
 			var flag = categoryFlag(ctx, sp, key);
 			if (want === -1 && flag) return false;
 			if (want === 1 && !flag) return false;
+			// Hiding "Can Mega Evolve" also hides the Mega formes themselves.
+			if (key === 'canmega' && want === -1 && sp.isMega) return false;
 		}
 
-		if (q.tierBest || q.tierWorst) {
+		if ((q.tierBest || q.tierWorst) && !EVO_TIERS[normTier(ctx.tierOf[sp.id])]) {
 			var r = tierRank(ctx.tierOf[sp.id]);
 			if (q.tierBest && r < tierRank(q.tierBest)) return false;
 			if (q.tierWorst && r > tierRank(q.tierWorst)) return false;
@@ -337,9 +348,26 @@
 				score[matched[j]] = total;
 			}
 		}
+		// A column header sort (like Showdown's own) comes first; the stat row
+		// arrows then break ties.
+		var col = q.colSort;
+		function colCompare(a, b) {
+			var sa = ctx.species[a], sb = ctx.species[b];
+			if (col.col === 'name') return (sa.name < sb.name ? -1 : sa.name > sb.name ? 1 : 0) * col.dir;
+			if (col.col === 'type' || col.col === 'ability') {
+				var ka = col.col === 'type' ? sa.types.join('/') : (sa.abilities[0] || '');
+				var kb = col.col === 'type' ? sb.types.join('/') : (sb.abilities[0] || '');
+				return (ka < kb ? -1 : ka > kb ? 1 : 0) * col.dir;
+			}
+			return (statValue(ctx, sb, col.col) - statValue(ctx, sa, col.col)) * col.dir;
+		}
 		function sortIds(ids) {
-			if (!score) return ids;
-			return ids.slice().sort(function (a, b) { return score[b] - score[a]; });
+			if (!score && !col) return ids;
+			var order = {};
+			for (var o = 0; o < ids.length; o++) order[ids[o]] = o;
+			return ids.slice().sort(function (a, b) {
+				return (col ? colCompare(a, b) : 0) || (score ? score[b] - score[a] : 0) || (order[a] - order[b]);
+			});
 		}
 
 		var rows = [];
@@ -376,6 +404,7 @@
 		'.psas-dd{position:relative;display:inline-block}',
 		'.psas-dd-btn{max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:middle}',
 		'.psas-dd-btn.active{border-color:#4A7BB5;color:#1D4F8A;font-weight:bold}',
+		'.psas-dd-btn img{vertical-align:middle;margin:-3px 0 -2px 0}',
 		'.dark .psas-dd-btn.active{color:#9CC1EE}',
 		'.psas-pop{position:absolute;top:100%;left:0;z-index:50;width:270px;margin-top:2px;padding:5px;background:#FDFDFD;border:1px solid #888;border-radius:4px;box-shadow:0 3px 8px rgba(0,0,0,.3);color:#000}',
 		'.dark .psas-pop{background:#2A2A2A;border-color:#666;color:#DDD}',
@@ -396,7 +425,8 @@
 		'.psas-cat.must{border-color:#3A8A3A;color:#1F6B1F;font-weight:bold}',
 		'.dark .psas-cat.hide{color:#F88}',
 		'.dark .psas-cat.must{color:#8E8}',
-		'.psas-statrow{display:inline-flex;align-items:center;gap:3px;margin:2px 8px 2px 0}',
+		'.psas-stats{display:flex;flex-direction:column;align-items:flex-start;gap:3px}',
+		'.psas-statrow{display:flex;align-items:center;gap:3px}',
 		'.psas-val{width:46px}',
 		'.psas-sort.on{border-color:#4A7BB5;color:#1D4F8A}',
 		'.dark .psas-sort.on{color:#9CC1EE}',
@@ -421,6 +451,7 @@
 		return stat;
 	}
 
+	// Full text of a dropdown's selection (used for the hover title).
 	function ddLabel(key, title) {
 		var g = state[key];
 		var inc = keysWith(g.items, 1), exc = keysWith(g.items, -1);
@@ -429,6 +460,28 @@
 		if (inc.length) parts.push(inc.join(g.mode === 'any' ? ' or ' : ' + '));
 		if (exc.length) parts.push('not ' + exc.join(', '));
 		return title + ': ' + parts.join('; ');
+	}
+	function typeIcon(t) {
+		return (window.Dex && Dex.getTypeIcon) ? Dex.getTypeIcon(t) : esc(t);
+	}
+	// Button text (HTML). Types show their icons. More than 2 selections get a
+	// short label so the button never grows onto a new line (the owner, 17 Dec 2026).
+	function ddButtonHTML(key, title) {
+		var g = state[key];
+		var inc = keysWith(g.items, 1), exc = keysWith(g.items, -1);
+		var total = inc.length + exc.length;
+		if (!total) return esc(title + ': any');
+		if (total > 2) {
+			// 3+ types that must ALL match is impossible (a Pokemon has at most 2),
+			// so show the "???" type icon then; otherwise a count.
+			if (key === 'types' && g.mode !== 'any' && inc.length > 2) return esc(title + ': ') + typeIcon('???');
+			return esc(title + ': ' + total + ' selected');
+		}
+		var show = key === 'types' ? typeIcon : esc;
+		var parts = [];
+		if (inc.length) parts.push(inc.map(show).join(g.mode === 'any' ? ' or ' : (key === 'types' ? ' ' : ' + ')));
+		if (exc.length) parts.push('not ' + exc.map(show).join(key === 'types' ? ' ' : ', '));
+		return esc(title + ': ') + parts.join('; ');
 	}
 
 	function catClass(v) { return v === -1 ? ' hide' : v === 1 ? ' must' : ''; }
@@ -471,6 +524,7 @@
 		for (var i = 0; i < ctx.tiers.length; i++) {
 			var t = ctx.tiers[i];
 			if (tierRank(t) >= 100) continue; // unranked tiers (Illegal, CAP...) can't be ranged
+			if (EVO_TIERS[t]) continue;      // NFE / LC are Show buttons instead
 			buf += '<option value="' + esc(t) + '"' + (selected === t ? ' selected' : '') + '>' + esc(t) + '</option>';
 		}
 		return buf;
@@ -497,7 +551,7 @@
 			var g = state[key];
 			var active = keysWith(g.items, 1).length || keysWith(g.items, -1).length;
 			buf += '<span class="psas-dd" data-dd="' + key + '">';
-			buf += '<button type="button" class="button psas-dd-btn' + (active ? ' active' : '') + '">' + esc(ddLabel(key, DROPDOWNS[d][1])) + ' <i class="fa fa-caret-down"></i></button>';
+			buf += '<button type="button" class="button psas-dd-btn' + (active ? ' active' : '') + '" title="' + esc(ddLabel(key, DROPDOWNS[d][1])) + '">' + ddButtonHTML(key, DROPDOWNS[d][1]) + ' <i class="fa fa-caret-down"></i></button>';
 			buf += '</span>';
 		}
 		buf += '</div>';
@@ -587,7 +641,7 @@
 			'<button type="button" class="button psas-mode"></button>' +
 			'<button type="button" class="button psas-clear" title="Clear this filter">Clear</button></div>' +
 			'<div class="psas-pop-list"></div>' +
-			'<div class="psas-pop-hint">Left-click: include \u2713. Right-click: exclude \u2717. Click again to clear. Enter: include the top item.</div>';
+			'<div class="psas-pop-hint">Left-click: include \u2713. Right-click: exclude \u2717. Click again to clear.</div>';
 		dd.appendChild(pop);
 		view.openDD = dd;
 		// Keep the popup inside the results pane (it scrolls sideways otherwise).
@@ -612,7 +666,8 @@
 		for (var i = 0; i < DROPDOWNS.length; i++) if (DROPDOWNS[i][0] === key) title = DROPDOWNS[i][1];
 		var g = state[key];
 		var btn = dd.querySelector('.psas-dd-btn');
-		btn.innerHTML = esc(ddLabel(key, title)) + ' <i class="fa fa-caret-down"></i>';
+		btn.innerHTML = ddButtonHTML(key, title) + ' <i class="fa fa-caret-down"></i>';
+		btn.title = ddLabel(key, title);
 		btn.className = 'button psas-dd-btn' + ((keysWith(g.items, 1).length || keysWith(g.items, -1).length) ? ' active' : '');
 	}
 
@@ -637,6 +692,34 @@
 		return room.search.renderPokemonRow(sp, 0, 0, '', attrs);
 	}
 
+	// Column headers like Showdown's own list. Click: sort (stats highest first,
+	// names A-Z), again: reverse, third time: off.
+	function sortRowHTML() {
+		var c = state.colSort ? state.colSort.col : null;
+		var gen = view.ctx.gen;
+		function b(cls, col, label) {
+			return '<button class="sortcol ' + cls + (c === col ? ' cur' : '') + '"' + (col ? ' data-sort="' + col + '"' : '') + '>' + label + '</button>';
+		}
+		var buf = '<li class="result psas-sortrow"><div class="sortrow">';
+		buf += b('numsortcol', null, c ? 'Reset' : 'Sort: ');
+		buf += b('pnamesortcol', 'name', 'Name');
+		buf += b('typesortcol', 'type', 'Types');
+		buf += b('abilitysortcol', 'ability', 'Abilities');
+		buf += b('statsortcol', 'hp', 'HP') + b('statsortcol', 'atk', 'Atk') + b('statsortcol', 'def', 'Def');
+		if (gen >= 2) buf += b('statsortcol', 'spa', 'SpA') + b('statsortcol', 'spd', 'SpD');
+		else buf += b('statsortcol', 'spa', 'Spc');
+		buf += b('statsortcol', 'spe', 'Spe') + b('statsortcol', 'bst', 'BST');
+		buf += '</div></li>';
+		return buf;
+	}
+	function toggleColSort(col) {
+		var cs = state.colSort;
+		if (!col) state.colSort = null;
+		else if (!cs || cs.col !== col) state.colSort = { col: col, dir: 1 };
+		else if (cs.dir === 1) cs.dir = -1;
+		else state.colSort = null;
+	}
+
 	function renderMore() {
 		if (!view || !view.rows) return;
 		var ul = view.root.querySelector('.psas-results');
@@ -656,7 +739,7 @@
 		view.firstPokemon = -1;
 		for (var i = 0; i < res.rows.length; i++) if (res.rows[i][0] === 'pokemon') { view.firstPokemon = i; break; }
 		var ul = view.root.querySelector('.psas-results');
-		ul.innerHTML = res.count ? '' : '<li class="psas-empty">No Pok\u00e9mon match these filters.</li>';
+		ul.innerHTML = sortRowHTML() + (res.count ? '' : '<li class="psas-empty">No Pok\u00e9mon match these filters.</li>');
 		renderMore();
 		// keep rendering until the visible area is filled
 		while (view.rendered < view.rows.length && view.el.scrollHeight <= view.el.clientHeight + 200) renderMore();
@@ -675,6 +758,14 @@
 		root.addEventListener('click', function (e) {
 			var t = e.target;
 			var el;
+			if ((el = t.closest('.psas-sortrow .sortcol'))) {
+				// Ours, not Showdown's: stop it reaching the site's own sort handler.
+				e.preventDefault();
+				e.stopPropagation();
+				toggleColSort(el.getAttribute('data-sort'));
+				runSearch();
+				return;
+			}
 			if ((el = t.closest('.psas-item'))) {
 				var key = el.closest('.psas-dd').getAttribute('data-dd');
 				toggleItem(key, el.getAttribute('data-v'), false);
