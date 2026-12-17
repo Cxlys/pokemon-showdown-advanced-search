@@ -177,14 +177,15 @@ Filter UI (visual builder now; a Scryfall-style typed syntax is a maybe-later):
   it. Only one thread works on a feature branch at a time (shared folder).
 
 ## Current state
-- v0.1.9 userscript in `src/`, merged into `main` (cecce00). All feature
-  branches are merged and deleted; `main` is the only branch.
+- `main` (9146ea7) holds v0.2.1 of the userscript in `src/`.
   Install steps in `src/README.md`.
-- Next: syntax search (the "Syntax search" tab). Spec:
-  `docs/syntax-search-spec.md`, reviewed; the owner's decisions are in
-  section 9. Build of `feature/syntax-search` (v0.2.1) waits for the
-  owner's go.
-- Version plan (the owner): syntax search branch = v0.2.1; the first GitHub
+- v0.2.1 syntax search (the "Syntax search" tab) is merged to `main` and
+  its feature branch is deleted. Next release target: the GitHub release
+  v1.0.1.
+- Syntax spec: `docs/syntax-search-spec.md` (the owner's decisions in
+  section 9). `docs/` is gitignored and out of git history, so the spec
+  lives on disk only.
+- Version plan (the owner): syntax search = v0.2.1; the first GitHub
   release will be v1.0.1.
 - Research notes live in `research/` (local only, ignored by git).
 
