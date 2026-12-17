@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Showdown Advanced Search
 // @namespace    https://play.pokemonshowdown.com/
-// @version      1.1.1
+// @version      1.1.2
 // @description  Replaces the Pokemon list in Pokemon Showdown's teambuilder with an advanced search: include/exclude filters, match all/any, base stat limits, multi-stat sorting, categories, tier ranges and a typed syntax search.
 // @match        https://play.pokemonshowdown.com/*
 // @match        https://*.psim.us/*
@@ -38,7 +38,7 @@
 (function () {
 	'use strict';
 
-	var VERSION = '1.1.1';
+	var VERSION = '1.1.2';
 	var LOG = '[Advanced Search]';
 
 	/*********************************************************
@@ -1049,7 +1049,9 @@
 		'.psas-sxerrors code{background:rgba(127,127,127,.15);padding:0 3px;border-radius:2px}',
 		'.psas-helppop{white-space:normal;width:330px;text-align:left}',
 		'.psas-helppop table{border-collapse:collapse;margin:3px 0}',
-		'.psas-helppop td{padding:1px 6px 1px 0;vertical-align:top}',
+		'.psas-helppop td{padding:2px 6px 2px 0;vertical-align:top}',
+		// A thin line between keys, easier to read (the owner, 17 Dec 2026).
+		'.psas-helppop tr + tr td{border-top:1px solid rgba(127,127,127,.3)}',
 		'.psas-helppop td code{white-space:nowrap}',
 		'.psas-empty{padding:10px 12px;color:#777}',
 	].join('\n');
@@ -2146,7 +2148,7 @@
 		// screen), which makes our text tiny. Undo that for the panel only; the
 		// results keep Showdown's own size.
 		var scale = view.root.offsetWidth ? view.root.getBoundingClientRect().width / view.root.offsetWidth : 1;
-		var zoom = phone && scale > 0 && scale < 0.99 ? String(1 / scale) : '';
+		var zoom = phone && scale > 0 && scale < 0.99 ? String(view.client.phoneZoom(scale)) : '';
 		var els = view.root.querySelectorAll('.psas-tabs, .psas-panel');
 		for (var i = 0; i < els.length; i++) {
 			els[i].style.maxWidth = limit ? limit + 'px' : '';
@@ -2192,6 +2194,10 @@
 				return !phone && w > 300 ? w : 0;
 			},
 			remount: function () { mount(room); },
+			// Phones: Showdown shrinks the whole teambuilder. Keep the panel at the
+			// same size as the list (the owner found it far too big when it was
+			// scaled back up to full size).
+			phoneZoom: function () { return 1; },
 		};
 	}
 
@@ -2380,6 +2386,8 @@
 			// Show or hide the "Search species or filter by type..." box above the
 			// list, per the Settings toggle (the owner, 17 Dec 2026).
 			nativeBox: function () { applyNativeBox(comp); },
+			// Phones: undo the list's shrinking for the panel (looks right here).
+			phoneZoom: function (scale) { return 1 / scale; },
 		};
 	}
 	// The box sits above the list, and the list is placed at a fixed distance
