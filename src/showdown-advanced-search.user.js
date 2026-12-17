@@ -797,6 +797,14 @@
 		'.dark .psas-narrow .psas-statbox{border-color:#555}',
 		'.psas-narrow .psas-statbox-in{position:static}',
 		'.psas-narrow .psas-stats-scroll{max-height:150px}',
+		// Tabs on the first line; count and buttons on the second.
+		'.psas-narrow .psas-tabs{flex-wrap:wrap}',
+		'.psas-narrow .psas-spacer-tabs{flex:0 0 100%;height:0}',
+		'.psas-narrow .psas-count{margin-right:auto}',
+		// Info and help popups: anchor to the whole row so they stay on screen.
+		'.psas-narrow .psas-tabs,.psas-narrow .psas-panel{position:relative}',
+		'.psas-narrow .psas-infowrap{position:static}',
+		'.psas-narrow .psas-infopop{max-width:100%;box-sizing:border-box;white-space:normal}',
 		'.psas-statbox .button{padding:1px 4px;font-size:8pt}',
 		'.psas-statbox select.button{padding:0 1px}',
 		'.psas-statbox .psas-val{width:38px;font-size:8pt;padding:1px 2px}',
@@ -930,7 +938,7 @@
 		buf += '<div class="psas-tabs">';
 		buf += '<button type="button" class="button psas-tab' + (state.tab === 'advanced' ? ' cur' : '') + '" data-tab="advanced">Advanced search</button>';
 		buf += '<button type="button" class="button psas-tab' + (state.tab === 'syntax' ? ' cur' : '') + '" data-tab="syntax">Syntax search</button>';
-		buf += '<span class="psas-spacer"></span><span class="psas-count"></span>';
+		buf += '<span class="psas-spacer psas-spacer-tabs"></span><span class="psas-count"></span>';
 		buf += '<button type="button" class="button psas-reset" title="Clear all filters"><i class="fa fa-undo"></i> Reset All</button>';
 		// Copies the current tab's search as syntax.
 		buf += '<button type="button" class="button psas-copysx" title="Copy as syntax"><i class="fa fa-clipboard"></i></button>';
@@ -1193,8 +1201,8 @@
 	}
 
 	// Does the results box scroll by itself? On narrow screens (phones,
-	// under 640px) Showdown lets the whole page scroll instead, so the box
-	// grows with its content and its own scroll position never changes.
+	// under 640px) Showdown scrolls the whole teambuilder room instead, so the
+	// box grows with its content and its own scroll position never changes.
 	function listScrolls() {
 		var oy = window.getComputedStyle ? getComputedStyle(view.el).overflowY : 'scroll';
 		return oy === 'scroll' || oy === 'auto';
@@ -1620,13 +1628,15 @@
 		bindPanel(view.root);
 		if (!el.psasScrollBound) {
 			el.psasScrollBound = true;
-			var onScroll = function () {
+			var onScroll = function (e) {
 				if (!view || view.el !== el || !view.rows || view.rendered >= view.rows.length) return;
-				if (nearEnd()) renderMore();
+				// Ignore unrelated scrolling (chat, our own dropdown lists).
+				if (e.target !== document && !e.target.contains(el)) return;
+				fillVisible();
 			};
-			el.addEventListener('scroll', onScroll, { passive: true });
-			// Phones: the page scrolls, not the results box.
-			window.addEventListener('scroll', onScroll, { passive: true });
+			// Phones: the teambuilder room scrolls, not the results box. Scroll
+			// events don't bubble, so listen in the capture phase to get both.
+			window.addEventListener('scroll', onScroll, { passive: true, capture: true });
 		}
 		// Keyup already updates us via updateChart; this also catches paste and
 		// autocomplete, which fire no keyup.
@@ -1641,10 +1651,12 @@
 			el.psasResizeBound = true;
 			// Only width changes matter. On phones the box grows taller with every
 			// batch of rows, which used to re-run the layout code each time.
-			var lastW = -1;
+			// The window width counts too: under 640px the box is always 640px wide
+			// and Showdown scales it to fit.
+			var lastW = '';
 			var onResize = function () {
 				if (!view || view.el !== el) return;
-				var w = el.clientWidth;
+				var w = el.clientWidth + '/' + window.innerWidth;
 				if (w === lastW) return;
 				lastW = w;
 				fitWidth();
@@ -1667,8 +1679,16 @@
 		var w = ref ? Math.floor(ref.getBoundingClientRect().right - left) : 0;
 		// On phones (Showdown's narrow layout, under 640px) use the full width.
 		var phone = (window.innerWidth || 1000) < 640;
+		// There Showdown also shrinks the teambuilder (a 640px page scaled to the
+		// screen), which makes our text tiny. Undo that for the panel only; the
+		// results keep Showdown's own size.
+		var scale = view.root.offsetWidth ? view.root.getBoundingClientRect().width / view.root.offsetWidth : 1;
+		var zoom = phone && scale > 0 && scale < 0.99 ? String(1 / scale) : '';
 		var els = view.root.querySelectorAll('.psas-tabs, .psas-panel');
-		for (var i = 0; i < els.length; i++) els[i].style.maxWidth = !phone && w > 300 ? w + 'px' : '';
+		for (var i = 0; i < els.length; i++) {
+			els[i].style.maxWidth = !phone && w > 300 ? w + 'px' : '';
+			els[i].style.zoom = zoom;
+		}
 		var panelW = view.root.querySelector('.psas-panel').getBoundingClientRect().width;
 		view.root.classList.toggle('psas-narrow', phone || (panelW > 0 && panelW < 520));
 		fitChips();
@@ -1743,6 +1763,18 @@
 		};
 		updateChart.psas = true;
 		TR.prototype.updateChart = updateChart;
+
+		// Showdown sets the phone scale in show(), which can run after we mount.
+		var origShow = TR.prototype.show;
+		TR.prototype.show = function () {
+			var ret = origShow.apply(this, arguments);
+			try {
+				if (view && view.room === this) fitWidth();
+			} catch (err) {
+				console.error(LOG, err);
+			}
+			return ret;
+		};
 
 		// Monotype/Monothreat: Showdown pre-filters the list to the team's type when
 		// adding a Pokemon. Carry that over as a Type filter.
