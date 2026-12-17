@@ -53,10 +53,11 @@ Pokemon list now has a search panel on top:
   a third time to turn off.
 - **Base stats** (box on the right; under the filters on phones): one slider
   per stat with two handles, for the lowest and highest value (0 to 255; BST
-  runs from the lowest to the highest BST in the format). Click the numbers to
-  clear a stat. The arrow button
-  sorts by that stat (up = highest first, down = lowest first). Several sorted
-  rows combine, e.g. SpA up + Spe down puts high-SpA, low-Speed Pokemon first.
+  runs from the lowest to the highest BST in the format). The search runs when
+  you let go of a handle. Click either number to type an exact value (Enter to
+  apply, Esc to cancel). The small reset button clears that stat; the eraser in
+  the header clears them all. To sort by a
+  stat, use the column headers above the results, or `sort:` in the Syntax tab.
 - Each row (and the base stats box) has a small reset button on the right.
 - **Reset All** clears all filters. The search icon at the end of that
   row (the info button) shows the version and credits. The count shows how
