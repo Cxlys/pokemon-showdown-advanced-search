@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Showdown Advanced Search
 // @namespace    https://play.pokemonshowdown.com/
-// @version      0.1.8
+// @version      0.1.9
 // @description  Replaces the Pokemon list in Pokemon Showdown's teambuilder with an advanced search: include/exclude filters, match all/any, base stat limits, multi-stat sorting, categories and tier ranges.
 // @match        https://play.pokemonshowdown.com/*
 // @match        https://*.psim.us/*
@@ -34,7 +34,7 @@
 (function () {
 	'use strict';
 
-	var VERSION = '0.1.8';
+	var VERSION = '0.1.9';
 	var LOG = '[Advanced Search]';
 
 	/*********************************************************
@@ -428,6 +428,10 @@
 		'.psas-dd-btn.active{border-color:#4A7BB5;color:#1D4F8A;font-weight:bold}',
 		'.psas-dd-btn img{vertical-align:middle;margin:-3px 0 -2px 0}',
 		'.dark .psas-dd-btn.active{color:#9CC1EE}',
+		'.psas-infowrap{position:relative;display:inline-block}',
+		'.psas-infopop{position:absolute;top:100%;right:0;z-index:50;margin-top:2px;padding:6px 10px;white-space:nowrap;background:#FDFDFD;border:1px solid #888;border-radius:4px;box-shadow:0 3px 8px rgba(0,0,0,.3);color:#000;font-size:9pt}',
+		'.dark .psas-infopop{background:#2A2A2A;border-color:#666;color:#DDD}',
+		'.psas-infopop p{margin:2px 0}',
 		'.psas-pop{position:absolute;top:100%;left:0;z-index:50;width:270px;margin-top:2px;padding:5px;background:#FDFDFD;border:1px solid #888;border-radius:4px;box-shadow:0 3px 8px rgba(0,0,0,.3);color:#000}',
 		'.dark .psas-pop{background:#2A2A2A;border-color:#666;color:#DDD}',
 		'.psas-pop-head{display:flex;gap:4px;margin-bottom:4px}',
@@ -585,7 +589,10 @@
 		buf += '<button type="button" class="button psas-tab' + (state.tab === 'advanced' ? ' cur' : '') + '" data-tab="advanced">Advanced search</button>';
 		buf += '<button type="button" class="button psas-tab' + (state.tab === 'syntax' ? ' cur' : '') + '" data-tab="syntax">Syntax search</button>';
 		buf += '<span class="psas-spacer"></span><span class="psas-count"></span>';
-		buf += '<button type="button" class="button psas-reset" title="Clear all filters"><i class="fa fa-undo"></i> Reset</button>';
+		buf += '<button type="button" class="button psas-reset" title="Clear all filters"><i class="fa fa-undo"></i> Reset All</button>';
+		// Info button: project name and version (moved here from the top bar,
+		// where Showdown kept redrawing it away).
+		buf += '<span class="psas-infowrap"><button type="button" class="button psas-info" title="Showdown Advanced Search ' + esc(VERSION) + '"><i class="fa fa-search"></i></button></span>';
 		buf += '</div>';
 
 		buf += '<div class="psas-panel psas-advanced"' + (state.tab !== 'advanced' ? ' style="display:none"' : '') + '>';
@@ -925,6 +932,16 @@
 				remount();
 				return;
 			}
+			if ((el = t.closest('.psas-info'))) {
+				var wrap = el.parentNode, open = wrap.querySelector('.psas-infopop');
+				if (open) { wrap.removeChild(open); return; }
+				var pop = document.createElement('div');
+				pop.className = 'psas-infopop';
+				pop.innerHTML = '<p><strong>Showdown Advanced Search</strong></p><p>Version ' + esc(VERSION) + '</p>' +
+					'<p><small>Adds an advanced Pok\u00e9mon search to the teambuilder.</small></p>';
+				wrap.appendChild(pop);
+				return;
+			}
 			if (t.closest('.psas-reset')) {
 				var group = state.group, tab = state.tab;
 				state = defaultState();
@@ -1066,6 +1083,8 @@
 	// Close an open dropdown when clicking anywhere else.
 	document.addEventListener('mousedown', function (e) {
 		if (view && view.openDD && !view.openDD.contains(e.target)) closeDropdown();
+		var info = view && view.root.querySelector('.psas-infopop');
+		if (info && !info.parentNode.contains(e.target)) info.parentNode.removeChild(info);
 	}, true);
 
 	/*********************************************************
@@ -1165,43 +1184,6 @@
 		return window.BattlePokedex && window.BattleTeambuilderTable && window.BattleMovedex && window.DexSearch;
 	}
 
-	/*********************************************************
-	 * Top bar button: search icon left of the sound icon, showing the
-	 * project name and version (the owner, 17 Dec 2026).
-	 *********************************************************/
-
-	function installTopbar() {
-		var TB = window.Topbar, P = window.Popup;
-		if (!window.app || !app.topbar || !TB || !P) return false;
-		if (TB.prototype.psasInfo) return true;
-		var InfoPopup = P.extend({
-			initialize: function () {
-				this.$el.html('<p><strong>Showdown Advanced Search</strong></p>' +
-					'<p>Version ' + esc(VERSION) + '</p>' +
-					'<p><small>Adds an advanced Pok\u00e9mon search to the teambuilder.</small></p>').css('min-width', 160);
-			},
-		});
-		TB.prototype.psasInfo = function () {
-			app.addPopup(InfoPopup);
-		};
-		var origUpdate = TB.prototype.updateUserbar;
-		TB.prototype.updateUserbar = function () {
-			var ret = origUpdate.apply(this, arguments);
-			addTopbarButton(this);
-			return ret;
-		};
-		addTopbarButton(app.topbar);
-		return true;
-	}
-	function addTopbarButton(topbar) {
-		if (!topbar || !topbar.$userbar || topbar.$userbar.find('button[name=psasInfo]').length) return;
-		var sound = topbar.$userbar.find('button[name=openSounds]');
-		var btn = '<button class="icon button" name="psasInfo" title="Showdown Advanced Search ' + esc(VERSION) +
-			'" aria-label="Showdown Advanced Search"><i class="fa fa-search"></i></button> ';
-		if (sound.length) sound.before(btn);
-		else topbar.$userbar.append(' ' + btn);
-	}
-
 	function install() {
 		var TR = window.TeambuilderRoom, BS = window.BattleSearch;
 		if (!TR || !BS || !TR.prototype.updateChart || TR.prototype.updateChart.psas) return false;
@@ -1279,13 +1261,6 @@
 		defaultState: defaultState,
 		lastSearchMs: function () { return view && view.lastMs; },
 	};
-
-	if (!installTopbar()) {
-		var tbTries = 0;
-		var tbTimer = setInterval(function () {
-			if (installTopbar() || ++tbTries > 240) clearInterval(tbTimer);
-		}, 500);
-	}
 
 	if (!install()) {
 		var tries = 0;

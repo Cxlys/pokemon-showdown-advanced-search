@@ -1,7 +1,7 @@
 # Showdown Advanced Search (userscript)
 
 Replaces the Pokemon list in Pokemon Showdown's teambuilder with an advanced
-search. Version 0.1.8.
+search. Version 0.1.9.
 
 ## Install (Tampermonkey, Chrome)
 1. Make sure Tampermonkey can run scripts: right-click the Tampermonkey icon >
@@ -56,10 +56,9 @@ Pokemon list now has a search panel on top:
   sorts by that stat (up = highest first, down = lowest first). Several sorted
   rows combine, e.g. SpA up + Spe down puts high-SpA, low-Speed Pokemon first.
 - Each row (and the base stats box) has a small reset button on the right.
-- **Reset** clears all filters. The count shows how many legal Pokemon match.
+- **Reset All** clears all filters. The search icon next to it shows the
+  script's name and version. The count shows how many legal Pokemon match.
 - Click a result (or press Enter in a name box) to put it on the team.
-- A search icon in the top bar (left of the sound icon) shows the script's name
-  and version.
 
 Only Pokemon legal in the team's format are listed (Showdown's own legal list).
 Filters stay while the page is open, so you can add several team members with
