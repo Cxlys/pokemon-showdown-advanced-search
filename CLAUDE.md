@@ -180,10 +180,10 @@ Filter UI (visual builder now; a Scryfall-style typed syntax is a maybe-later):
 - v0.1.9 userscript in `src/`, merged into `main` (cecce00). All feature
   branches are merged and deleted; `main` is the only branch.
   Install steps in `src/README.md`.
-- Next: syntax search (the "Syntax search" tab), on a branch that will be
-  v0.2.1. Its syntax must be agreed with the owner before any building
-  starts. Draft spec: `docs/syntax-search-spec.md`, still awaiting the
-  owner's review.
+- Next: syntax search (the "Syntax search" tab). Spec:
+  `docs/syntax-search-spec.md`, reviewed; the owner's decisions are in
+  section 9. Build of `feature/syntax-search` (v0.2.1) waits for the
+  owner's go.
 - Version plan (the owner): syntax search branch = v0.2.1; the first GitHub
   release will be v1.0.1.
 - Research notes live in `research/` (local only, ignored by git).
