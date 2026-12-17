@@ -73,7 +73,7 @@ The Syntax search tab takes a typed query and runs it when you press Enter, for 
 `is:canmega t:psychic (m:tailwind or m:"trick room") sort:spa`.
 Keys: `t:`/`type:`, `a:`/`ability:`, `m:`/`move:`, `n:`/`name:` (or a bare word),
 `is:` (legendary, mythical, mega, canmega, nfe, lc, paradox, gmax, requireditem,
-regional, ultrabeast, restricted, sublegendary), `egg:`, `color:`, `gender:`, `regional-form:`
+regional, ultrabeast, restricted, sublegendary), `egg:`, `color:`, `gender:`, `regional-form:` or `form:`
 (alola, galar, hisui, paldea), `required-item:` (required held item; `item:` also works), `gen:`, `dex<=151`, `weight>=100`, `height<1`, `tier:ou`, `tier>=uu`,
 stats such as `spe>=100`, `sort:spa,-spe`, `group:none`. A space means and; use `or`
 and brackets for either; `-` or `not` excludes. Bad terms are underlined and skipped.

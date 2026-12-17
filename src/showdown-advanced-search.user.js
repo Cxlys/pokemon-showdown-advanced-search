@@ -434,9 +434,10 @@
 		m: 'move', move: 'move', is: 'is', tier: 'tier', sort: 'sort', group: 'group',
 		egg: 'egg', egggroup: 'egg', color: 'color', colour: 'color', gender: 'gender',
 		// Preferred: required-item and regional-form (the owner). item: also works;
-		// region: is left out on purpose, since it reads like "from Unova".
+		// form: is the short form of regional-form. region: is left out on purpose,
+		// since it reads like "from Unova".
 		'required-item': 'item', requireditem: 'item', item: 'item',
-		'regional-form': 'region', regionalform: 'region',
+		'regional-form': 'region', regionalform: 'region', form: 'region',
 	};
 	// Number keys, with the same operators as stats.
 	var NUM_KEYS = {
@@ -561,7 +562,7 @@
 			return { node: { t: 'stat', stat: STAT_ALIASES[key], cmp: op, v: +value } };
 		}
 		var k = KEY_ALIASES[key];
-		if (!k) return { error: 'Unknown key "' + m[1] + '".' + (key === 'region' ? ' Use regional-form:, e.g. regional-form:alola.' : '') };
+		if (!k) return { error: 'Unknown key "' + m[1] + '".' + (key === 'region' ? ' Use regional-form: (or form:), e.g. form:alola.' : '') };
 		if (k === 'tier') return parseTier(ctx, op, value);
 		if (op !== ':') return { error: 'Use ' + key + ':value.' };
 		var r;
@@ -1519,7 +1520,7 @@
 			row('<code>is:canmega</code>', 'legendary, mythical, mega, canmega, nfe, lc, paradox, gmax, requireditem, regional, ultrabeast, restricted, sublegendary') +
 			row('<code>egg:dragon</code>, <code>color:red</code>', 'egg group, colour') +
 			row('<code>gender:genderless</code>', 'male, female, genderless, mixed') +
-			row('<code>regional-form:alola</code>', 'regional form: alola, galar, hisui, paldea') +
+			row('<code>regional-form:alola</code>', 'regional form (short: form:): alola, galar, hisui, paldea') +
 			row('<code>required-item:"griseous core"</code>', 'needs this held item') +
 			row('<code>gen:8</code>, <code>dex<=151</code>', 'generation, National Dex number') +
 			row('<code>weight>=100</code>, <code>height<1</code>', 'weight in kg, height in m') +
