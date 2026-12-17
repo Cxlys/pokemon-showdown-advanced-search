@@ -6,7 +6,7 @@ This project is an attempt at creating a more seamless search engine for Pokémo
 
 ## Declaration of AI Usage
 
-I'd like to take the start of this project to declare that this project was heavily developed using AI, notably Claude Opus 5.5, as part of an attempt to learn Agentic Engineering. Most code, including HTML/CSS and logic written in JavaScript was written by Claude with my oversight. Claude was also used in order to help make the syntax for the tool, and for debugging memory issues.
+I'd like to take the start of this project to declare that this project was heavily developed using AI, notably Claude Opus 5.5. Most code, including HTML/CSS and logic written in JavaScript was written by Claude with my oversight. Claude was also used in order to help make the syntax for the tool, and for debugging memory issues.
 
 Besides this, all ideas used in this project are mine, including the search functionality, filters, logical UI design and the syntax-based system. I also assisted in keeping Claude in check, mostly to make sure it was staying on the right path and not adding features and bloat that it should not be.
 
