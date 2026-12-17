@@ -177,11 +177,15 @@ Filter UI (visual builder now; a Scryfall-style typed syntax is a maybe-later):
   it. Only one thread works on a feature branch at a time (shared folder).
 
 ## Current state
-- v0.1.3 userscript in `src/`, merged into `main` (merge commit 0d35d34).
-  All feature branches are merged and deleted; only `main` remains.
+- v0.1.9 userscript in `src/`, merged into `main` (cecce00). All feature
+  branches are merged and deleted; `main` is the only branch.
   Install steps in `src/README.md`.
-- `feature/layout-polish` is checked out at v0.1.9 (65f8378), not merged
-  into `main` yet.
+- Next: syntax search (the "Syntax search" tab), on a branch that will be
+  v0.2.1. Its syntax must be agreed with the owner before any building
+  starts. Draft spec: `docs/syntax-search-spec.md`, still awaiting the
+  owner's review.
+- Version plan (the owner): syntax search branch = v0.2.1; the first GitHub
+  release will be v1.0.1.
 - Research notes live in `research/` (local only, ignored by git).
 
 ## Working rules
