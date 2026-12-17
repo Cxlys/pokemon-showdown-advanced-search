@@ -7,6 +7,8 @@
 // @match        https://*.psim.us/*
 // @grant        none
 // @run-at       document-idle
+// @updateURL    https://gist.githubusercontent.com/Cxlys/d050fb551752967102db71c5262be77e/raw/showdown-advanced-search.user.js
+// @downloadURL  https://gist.githubusercontent.com/Cxlys/d050fb551752967102db71c5262be77e/raw/showdown-advanced-search.user.js
 // ==/UserScript==
 
 /*
