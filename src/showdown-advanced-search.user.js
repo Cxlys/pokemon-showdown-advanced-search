@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Showdown Advanced Search
 // @namespace    https://play.pokemonshowdown.com/
-// @version      0.1.0
+// @version      0.1.1
 // @description  Replaces the Pokemon list in Pokemon Showdown's teambuilder with an advanced search: include/exclude filters, match all/any, base stat limits, multi-stat sorting, categories and tier ranges.
 // @match        https://play.pokemonshowdown.com/*
 // @match        https://*.psim.us/*
@@ -34,7 +34,7 @@
 (function () {
 	'use strict';
 
-	var VERSION = '0.1.0';
+	var VERSION = '0.1.1';
 	var LOG = '[Advanced Search]';
 
 	/*********************************************************
@@ -489,6 +489,8 @@
 		// name + dropdowns
 		buf += '<div class="psas-line"><label class="psas-lbl">Name</label>';
 		buf += '<input type="text" class="textbox psas-name" placeholder="part of a name" value="' + esc(state.name) + '" autocomplete="off" />';
+		buf += '</div>';
+		buf += '<div class="psas-line"><label class="psas-lbl">Filters</label>';
 		for (var d = 0; d < DROPDOWNS.length; d++) {
 			var key = DROPDOWNS[d][0];
 			if (key === 'abilities' && (ctx.gen < 3 || !ctx.abilities.length)) continue;
@@ -543,6 +545,20 @@
 			if (q && id(all[i]).indexOf(q) < 0) continue;
 			(g.items[all[i]] ? chosen : rest).push(all[i]);
 		}
+		if (q) {
+			// Best matches first, so Enter picks what you meant: "tailw" should
+			// give Tailwind before Tail Whip.
+			var spaced = q.length;
+			var rank = function (v) {
+				var lower = v.toLowerCase().replace(/[^a-z0-9 ]+/g, '');
+				if (id(v) === q) return 0;
+				if (lower.slice(0, spaced) === q) return 1;
+				if (id(v).indexOf(q) === 0) return 2;
+				if ((' ' + lower).indexOf(' ' + q) >= 0) return 3;
+				return 4;
+			};
+			rest.sort(function (a, b) { return (rank(a) - rank(b)) || (a < b ? -1 : a > b ? 1 : 0); });
+		}
 		var list = chosen.concat(rest);
 		var buf = '';
 		var n = Math.min(list.length, POP_LIMIT);
@@ -571,7 +587,7 @@
 			'<button type="button" class="button psas-mode"></button>' +
 			'<button type="button" class="button psas-clear" title="Clear this filter">Clear</button></div>' +
 			'<div class="psas-pop-list"></div>' +
-			'<div class="psas-pop-hint">Click: include \u2713 \u2192 exclude \u2717 \u2192 off. Right-click: exclude.</div>';
+			'<div class="psas-pop-hint">Left-click: include \u2713. Right-click: exclude \u2717. Click again to clear. Enter: include the top item.</div>';
 		dd.appendChild(pop);
 		view.openDD = dd;
 		// Keep the popup inside the results pane (it scrolls sideways otherwise).
@@ -600,12 +616,12 @@
 		btn.className = 'button psas-dd-btn' + ((keysWith(g.items, 1).length || keysWith(g.items, -1).length) ? ' active' : '');
 	}
 
-	function cycleItem(key, value, toExclude) {
+	// Left click toggles include, right click toggles exclude (the owner, 17 Dec 2026: no cycling in the dropdowns).
+	function toggleItem(key, value, toExclude) {
 		var items = state[key].items;
-		var cur = items[value] || 0;
-		var next = toExclude ? (cur === -1 ? 0 : -1) : (cur === 0 ? 1 : cur === 1 ? -1 : 0);
-		if (next) items[value] = next;
-		else delete items[value];
+		var want = toExclude ? -1 : 1;
+		if (items[value] === want) delete items[value];
+		else items[value] = want;
 	}
 
 	function rowHTML(row, first) {
@@ -661,7 +677,7 @@
 			var el;
 			if ((el = t.closest('.psas-item'))) {
 				var key = el.closest('.psas-dd').getAttribute('data-dd');
-				cycleItem(key, el.getAttribute('data-v'), false);
+				toggleItem(key, el.getAttribute('data-v'), false);
 				afterItemChange(el.closest('.psas-dd'));
 				return;
 			}
@@ -739,7 +755,7 @@
 			var el = e.target.closest('.psas-item');
 			if (!el) return;
 			e.preventDefault();
-			cycleItem(el.closest('.psas-dd').getAttribute('data-dd'), el.getAttribute('data-v'), true);
+			toggleItem(el.closest('.psas-dd').getAttribute('data-dd'), el.getAttribute('data-v'), true);
 			afterItemChange(el.closest('.psas-dd'));
 		});
 		root.addEventListener('input', function (e) {
@@ -779,6 +795,21 @@
 			if (e.key === 'Escape' && view && view.openDD) {
 				closeDropdown();
 				e.stopPropagation();
+				return;
+			}
+			// Enter in a dropdown's search box includes the top item that isn't ticked or crossed yet,
+			// then clears the box so the next item can be typed.
+			if (e.key === 'Enter' && e.target.classList.contains('psas-pop-search')) {
+				e.preventDefault();
+				e.stopPropagation();
+				var top = e.target.closest('.psas-pop').querySelector('.psas-item:not(.inc):not(.exc)');
+				if (!top) return;
+				var ddEl = e.target.closest('.psas-dd');
+				var ddKey = ddEl.getAttribute('data-dd');
+				var v = top.getAttribute('data-v');
+				if (state[ddKey].items[v] !== 1) state[ddKey].items[v] = 1;
+				e.target.value = '';
+				afterItemChange(ddEl);
 				return;
 			}
 			// Enter in our name box adds the first result, like the site's own box.
