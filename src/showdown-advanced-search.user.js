@@ -813,9 +813,12 @@
 		'.psas-root .psas-dual input[type=range]::-moz-range-thumb{box-sizing:border-box;pointer-events:auto;width:calc(2 * var(--r));height:100%;border:0;border-radius:0;box-shadow:none;background:radial-gradient(circle,#4A7BB5 4.5px,#FFF 5px,#FFF 5.5px,rgba(0,0,0,.35) 6px,transparent 6.5px);cursor:grab}',
 		'.psas-root .psas-dual input[type=range]:hover::-webkit-slider-thumb,.psas-root .psas-dual input[type=range]:focus::-webkit-slider-thumb{background:radial-gradient(circle,#2F5F99 4.5px,#FFF 5px,#FFF 5.5px,rgba(0,0,0,.6) 6px,transparent 6.5px)}',
 		'.psas-root .psas-dual input[type=range]:active::-webkit-slider-thumb{cursor:grabbing}',
-		'.psas-bound{cursor:text;padding:0 1px;border-radius:2px}',
+		'.psas-bound{cursor:text;box-sizing:border-box;min-width:21px;padding:0 1px;border-radius:2px;text-align:right}',
+		'.psas-bound[data-b="1"]{text-align:left}',
 		'.psas-bound:hover{background:rgba(127,127,127,.25)}',
-		'.psas-boundin{width:38px;box-sizing:border-box;font-size:8pt;padding:0 2px;margin:0;height:16px}',
+		// No spinner arrows: they would need a wider box, which squeezes the slider.
+		'.psas-root .psas-boundin{width:28px;box-sizing:border-box;font-size:8pt;padding:0 2px;margin:0;height:16px;-moz-appearance:textfield;appearance:textfield}',
+		'.psas-boundin::-webkit-inner-spin-button,.psas-boundin::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}',
 		'.psas-srow .psas-sreset{flex:none;box-sizing:border-box;width:18px;padding:0;text-align:center;font-size:8pt;line-height:14px}',
 		'.psas-cols{display:flex;align-items:stretch;gap:8px}',
 		'.psas-main{flex:1;min-width:0}',
@@ -830,7 +833,8 @@
 		// Bigger slider thumbs and rows, easier to grab with a finger.
 		'.psas-narrow .psas-dual{--r:14px;height:28px}',
 		'.psas-narrow .psas-srow{height:28px;gap:6px}',
-		'.psas-narrow .psas-boundin{height:26px;width:46px;font-size:10pt}',
+		'.psas-narrow .psas-bound{min-width:28px}',
+		'.psas-root.psas-narrow .psas-boundin,.psas-narrow .psas-boundin.textbox{height:26px;width:40px;font-size:10pt}',
 		'.psas-narrow .psas-srow .psas-sreset{width:30px;padding:3px 0}',
 		'.psas-narrow .psas-sval{line-height:28px}',
 		// Tabs on the first line; count and buttons on the second.
@@ -844,8 +848,6 @@
 		'.psas-statbox .button{padding:1px 4px;font-size:8pt}',
 		'.psas-statbox select.button{padding:0 1px}',
 		'.psas-val{width:46px}',
-		'.psas-sort.on{border-color:#4A7BB5;color:#1D4F8A}',
-		'.dark .psas-sort.on{color:#9CC1EE}',
 		'.psas-sxwrap{position:relative;flex:1;min-width:0;display:flex}',
 		'.psas-sx{flex:1;min-width:0;width:auto}',
 		'.psas-sxmark{position:absolute;top:0;bottom:0;left:0;right:0;z-index:2;pointer-events:none;overflow:hidden;display:flex;align-items:center;white-space:pre;color:transparent;box-sizing:border-box}',
@@ -923,8 +925,6 @@
 	function catClass(v) { return v === -1 ? ' hide' : v === 1 ? ' must' : ''; }
 	function catText(label, v) { return (v === -1 ? '\u2717 ' : v === 1 ? '! ' : '') + label; }
 
-
-
 	// Slider limits: 0-255 for each stat (no base stat is higher), and the
 	// lowest to highest BST in this format for BST.
 	function statLimits(ctx, stat) {
@@ -947,6 +947,10 @@
 	function lowOnTop(lo, rg) {
 		return lo > (rg.min + rg.max) / 2;
 	}
+	function boundHTML(which, value) {
+		return '<span class="psas-bound" data-b="' + which + '" title="Click to type the ' +
+			(which ? 'highest' : 'lowest') + ' value">' + value + '</span>';
+	}
 	function statRowHTML(ctx, stat) {
 		var rg = statRange(ctx, stat);
 		var buf = '<div class="psas-srow" data-stat="' + stat + '">';
@@ -957,8 +961,7 @@
 		buf += '</span>';
 		// Click a number to type an exact value (the owner, 17 Dec 2026).
 		buf += '<span class="psas-sval' + (rg.on ? ' on' : '') + '">' +
-			'<span class="psas-bound" data-b="0" title="Click to type the lowest value">' + rg.lo + '</span>\u2013' +
-			'<span class="psas-bound" data-b="1" title="Click to type the highest value">' + rg.hi + '</span></span>';
+			boundHTML(0, rg.lo) + '\u2013' + boundHTML(1, rg.hi) + '</span>';
 		buf += '<button type="button" class="button psas-sreset" title="Reset this stat"><i class="fa fa-undo"></i></button>';
 		buf += '</div>';
 		return buf;
@@ -998,13 +1001,20 @@
 		var nlo = lo <= lim[0] ? null : lo, nhi = hi >= lim[1] ? null : hi;
 		if (nlo === null && nhi === null) delete state.ranges[stat];
 		else state.ranges[stat] = [nlo, nhi];
-		var rg = statRange(view.ctx, stat);
+		refreshStatRow(row);
+	}
+	// Updates a row in place to match the state. The row's elements are kept, so
+	// a click or drag that has just started on one of them still works.
+	function refreshStatRow(row) {
+		var rg = statRange(view.ctx, row.getAttribute('data-stat'));
+		var loIn = row.querySelector('.psas-rlo'), hiIn = row.querySelector('.psas-rhi');
+		if (+loIn.value !== rg.lo) loIn.value = rg.lo;
+		if (+hiIn.value !== rg.hi) hiIn.value = rg.hi;
 		loIn.classList.toggle('top', lowOnTop(rg.lo, rg));
 		row.querySelector('.psas-dfill').setAttribute('style', fillStyle(rg));
-		var val = row.querySelector('.psas-sval');
-		var b = val.querySelectorAll('.psas-bound');
-		if (b.length === 2) { b[0].textContent = rg.lo; b[1].textContent = rg.hi; }
-		val.classList.toggle('on', rg.on);
+		var b = row.querySelectorAll('.psas-bound');
+		for (var i = 0; i < b.length; i++) b[i].textContent = b[i].getAttribute('data-b') === '1' ? rg.hi : rg.lo;
+		row.querySelector('.psas-sval').classList.toggle('on', rg.on);
 	}
 	// Sets one end of a stat's range from a typed number; the other end moves
 	// with it if they would cross.
@@ -1018,10 +1028,6 @@
 		var nlo = lo <= lim[0] ? null : lo, nhi = hi >= lim[1] ? null : hi;
 		if (nlo === null && nhi === null) delete state.ranges[stat];
 		else state.ranges[stat] = [nlo, nhi];
-	}
-	function redrawStatRow(stat) {
-		var row = view.root.querySelector('.psas-srow[data-stat="' + stat + '"]');
-		if (row) row.outerHTML = statRowHTML(view.ctx, stat);
 	}
 	// Turns a clicked number into a small text box.
 	function editBound(span) {
@@ -1041,9 +1047,10 @@
 	function finishBound(input, keep) {
 		if (input.psasDone) return;
 		input.psasDone = true;
-		var stat = input.closest('.psas-srow').getAttribute('data-stat');
-		if (keep) setBound(stat, +input.getAttribute('data-b'), input.value);
-		redrawStatRow(stat);
+		var row = input.closest('.psas-srow'), which = +input.getAttribute('data-b');
+		if (keep) setBound(row.getAttribute('data-stat'), which, input.value);
+		input.outerHTML = boundHTML(which, '');
+		refreshStatRow(row);
 		if (keep) runSearch();
 	}
 
@@ -1611,7 +1618,7 @@
 				var sStat = srow.getAttribute('data-stat');
 				if (t.closest('.psas-sreset')) {
 					delete state.ranges[sStat];
-					redrawStatRow(sStat);
+					refreshStatRow(srow);
 					runSearch();
 				} else if (t.closest('.psas-bound')) {
 					editBound(t.closest('.psas-bound'));
@@ -1658,6 +1665,12 @@
 				state.group = t.checked;
 				runSearch();
 			}
+		});
+		// Pressing anywhere else applies an open number box. Touching a slider
+		// doesn't move the focus by itself, so this can't rely on focusout alone.
+		root.addEventListener('pointerdown', function (e) {
+			var open = root.querySelector('.psas-boundin');
+			if (open && e.target !== open) finishBound(open, true);
 		});
 		root.addEventListener('focusout', function (e) {
 			if (e.target.classList && e.target.classList.contains('psas-boundin')) finishBound(e.target, true);
