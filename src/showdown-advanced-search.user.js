@@ -1,0 +1,1154 @@
+// ==UserScript==
+// @name         Showdown Advanced Search
+// @namespace    https://play.pokemonshowdown.com/
+// @version      0.1.3
+// @description  Replaces the Pokemon list in Pokemon Showdown's teambuilder with an advanced search: include/exclude filters, match all/any, base stat limits, multi-stat sorting, categories and tier ranges.
+// @match        https://play.pokemonshowdown.com/*
+// @match        https://*.psim.us/*
+// @grant        none
+// @run-at       document-idle
+// ==/UserScript==
+
+/*
+ * How it works (short version)
+ * - Showdown already has the whole Pokedex, tier lists and learnsets in the page
+ *   (BattlePokedex, BattleTeambuilderTable, ...). We read those directly.
+ * - The teambuilder shows its Pokemon list inside `.teambuilder-results` when the
+ *   Pokemon name box is focused (TeambuilderRoom.updateChart with chart type
+ *   "pokemon"). We patch updateChart so that, for the Pokemon chart only, our
+ *   panel is drawn there instead. Items, abilities and moves keep the normal list.
+ * - The legal Pokemon list (with tier headers) comes from Showdown's own
+ *   BattlePokemonSearch.getBaseResults() for the team's format, so format
+ *   legality matches the site exactly.
+ * - Result rows use Showdown's own row renderer, and clicking one goes through
+ *   Showdown's own click handler, so it is added to the team like normal.
+ *
+ * Layout of this file:
+ *   1. Constants and filter state
+ *   2. Context: the legal list and lookup tables for one format
+ *   3. Filter engine (pure: context + query -> rows). The future "Syntax search"
+ *      tab will parse text into the same query object and reuse this engine.
+ *   4. UI: panel HTML, events, results rendering
+ *   5. Hooks into Showdown's teambuilder
+ */
+(function () {
+	'use strict';
+
+	var VERSION = '0.1.3';
+	var LOG = '[Advanced Search]';
+
+	/*********************************************************
+	 * 1. Constants and filter state
+	 *********************************************************/
+
+	var STATS = [
+		['hp', 'HP'], ['atk', 'Atk'], ['def', 'Def'], ['spa', 'SpA'],
+		['spd', 'SpD'], ['spe', 'Spe'], ['bst', 'BST'],
+	];
+	var COMPARATORS = ['>=', '>', '=', '<=', '<'];
+	var CATEGORIES = [
+		['legendary', 'Legendary'],
+		['mythical', 'Mythical'],
+		['mega', 'Mega'],
+		['canmega', 'Can Mega Evolve'],
+		['nfe', 'NFE'],
+		['lc', 'Little Cup'],
+		['paradox', 'Paradox'],
+	];
+	// Lower number = stronger tier. Doubles tiers share the singles scale.
+	// GUESS: Showdown has no official cross-tier ordering, this is our own.
+	var TIER_RANK = {
+		AG: 0, Uber: 1, DUber: 1, OU: 2, DOU: 2, UUBL: 3, DBL: 3, UU: 4, DUU: 4,
+		RUBL: 5, RU: 6, NUBL: 7, NU: 8, DNU: 8, PUBL: 9, PU: 10, ZUBL: 11, ZU: 12,
+		NFE: 13, 'LC Uber': 14, LC: 15,
+	};
+	// Not-fully-evolved tiers are left out of the tier range; the NFE and
+	// Little Cup buttons under Show handle them instead (the owner, 17 Dec 2026).
+	var EVO_TIERS = { NFE: 1, LC: 1, 'LC Uber': 1 };
+	var DROPDOWNS = [
+		['types', 'Types'],
+		['abilities', 'Abilities'],
+		['moves', 'Moves'],
+	];
+	var CHUNK = 60; // result rows rendered per batch
+
+	function defaultState() {
+		return {
+			tab: 'advanced',
+			name: '',
+			types: { mode: 'all', items: {} },     // items: { value: 1 (include) | -1 (exclude) }
+			abilities: { mode: 'all', items: {} },
+			moves: { mode: 'all', items: {} },
+			stats: [],                              // { stat, cmp, value, sort: 0 | 1 (high first) | -1 (low first) }
+			cats: {},                               // { key: -1 (hide) | 1 (must be) }
+			show: { mode: 'all', items: {} },      // Show dropdown, by label; copied into cats
+			colSort: null,                          // { col, dir: 1 | -1 } from the column headers
+			tierBest: '',
+			tierWorst: '',
+			group: true,
+		};
+	}
+	// Filters persist while the page is open (e.g. while adding several team
+	// members). Not saved across reloads yet: the owner deferred that.
+	var state = defaultState();
+
+	/*********************************************************
+	 * Small helpers
+	 *********************************************************/
+
+	function id(s) {
+		return ('' + (s || '')).toLowerCase().replace(/[^a-z0-9]+/g, '');
+	}
+	function esc(s) {
+		return ('' + s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+			.replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+	}
+	function keysWith(obj, val) {
+		var out = [];
+		for (var k in obj) if (obj[k] === val) out.push(k);
+		return out;
+	}
+	function normTier(t) {
+		return ('' + (t || '')).replace(/[()]/g, '').trim();
+	}
+	function tierRank(t) {
+		t = normTier(t);
+		return (t in TIER_RANK) ? TIER_RANK[t] : 100;
+	}
+
+	/*********************************************************
+	 * 2. Context for one format
+	 *********************************************************/
+
+	var ctxCache = null;
+
+	// `ts` is Showdown's BattlePokemonSearch for the team's format.
+	function buildContext(ts, format) {
+		if (ctxCache && ctxCache.ts === ts) return ctxCache;
+		var dex = ts.dex;
+		var base = ts.getBaseResults();
+		var ctx = {
+			ts: ts,
+			dex: dex,
+			gen: dex.gen,
+			format: format,
+			natdex: !!(ts.formatType && ('' + ts.formatType).indexOf('natdex') >= 0),
+			base: [],        // [['header', text] | ['pokemon', id]]
+			species: {},     // id -> Species
+			legal: {},
+			canMega: {},
+			types: [],
+			abilities: [],
+			tiers: [],
+			tierOf: {},      // id -> tier string
+			moves: null,     // built lazily
+			learn: {},       // moveid -> { speciesid: bool }
+		};
+		var typeSet = {}, abilSet = {}, tierSet = {};
+		for (var i = 0; i < base.length; i++) {
+			var row = base[i];
+			if (row[0] === 'header') { ctx.base.push(row); continue; }
+			if (row[0] !== 'pokemon') continue;
+			var sp = dex.species.get(row[1]);
+			if (!sp || !sp.exists || ctx.legal[sp.id]) continue;
+			ctx.legal[sp.id] = true;
+			ctx.species[sp.id] = sp;
+			ctx.base.push(['pokemon', sp.id]);
+			for (var t = 0; t < sp.types.length; t++) typeSet[sp.types[t]] = 1;
+			if (ctx.gen >= 3) for (var slot in sp.abilities) if (sp.abilities[slot]) abilSet[sp.abilities[slot]] = 1;
+			var tier = ts.getTier(sp);
+			ctx.tierOf[sp.id] = tier;
+			if (normTier(tier)) tierSet[normTier(tier)] = 1;
+			if (sp.isMega) {
+				// GUESS: a base Pokemon "can Mega Evolve" in this format if one of its
+				// Mega formes is in the format's legal list.
+				var from = typeof sp.battleOnly === 'string' ? sp.battleOnly : sp.baseSpecies;
+				ctx.canMega[id(from)] = true;
+			}
+		}
+		ctx.types = Object.keys(typeSet).sort();
+		ctx.abilities = Object.keys(abilSet).sort();
+		ctx.tiers = Object.keys(tierSet).sort(function (a, b) {
+			return (tierRank(a) - tierRank(b)) || (a < b ? -1 : a > b ? 1 : 0);
+		});
+		ctxCache = ctx;
+		return ctx;
+	}
+
+	function getMoveList(ctx) {
+		if (ctx.moves) return ctx.moves;
+		var list = [];
+		for (var mid in window.BattleMovedex) {
+			var m = ctx.dex.moves.get(mid);
+			if (!m || !m.exists || m.gen > ctx.gen || m.isZ || m.isMax) continue;
+			// GUESS: hide moves that are not in this generation's games, except "Past"
+			// moves in National Dex formats.
+			if (m.isNonstandard && !(m.isNonstandard === 'Past' && ctx.natdex)) continue;
+			list.push(m.name);
+		}
+		list.sort();
+		ctx.moves = list;
+		return list;
+	}
+
+	function canLearn(ctx, speciesid, moveName) {
+		var mid = id(moveName);
+		var cache = ctx.learn[mid] || (ctx.learn[mid] = {});
+		if (!(speciesid in cache)) cache[speciesid] = !!ctx.ts.canLearn(speciesid, mid);
+		return cache[speciesid];
+	}
+
+	/*********************************************************
+	 * 3. Filter engine
+	 *********************************************************/
+
+	function statValue(ctx, sp, stat) {
+		var s = sp.baseStats;
+		if (stat === 'bst') {
+			return s.hp + s.atk + s.def + s.spa + (ctx.gen === 1 ? 0 : s.spd) + s.spe;
+		}
+		return s[stat];
+	}
+
+	function tagsOf(ctx, sp) {
+		var tags = (sp.tags || []).slice();
+		if (sp.baseSpecies && sp.baseSpecies !== sp.name) {
+			var b = ctx.dex.species.get(sp.baseSpecies);
+			if (b && b.tags) tags = tags.concat(b.tags);
+		}
+		return tags;
+	}
+
+	function categoryFlag(ctx, sp, key) {
+		switch (key) {
+		case 'legendary':
+			var t = tagsOf(ctx, sp);
+			return t.indexOf('Restricted Legendary') >= 0 || t.indexOf('Sub-Legendary') >= 0;
+		case 'mythical': return tagsOf(ctx, sp).indexOf('Mythical') >= 0;
+		case 'paradox': return tagsOf(ctx, sp).indexOf('Paradox') >= 0;
+		case 'mega': return !!sp.isMega;
+		case 'canmega': return !sp.isMega && !!ctx.canMega[sp.id];
+		// GUESS: by evolution stage, so it works in every format. NFE = middle
+		// stage (evolves and has a pre-evolution); Little Cup = first stage that
+		// can still evolve.
+		case 'nfe': return !!sp.nfe && !!sp.prevo;
+		case 'lc': return !!sp.nfe && !sp.prevo;
+		}
+		return false;
+	}
+
+	// Include/exclude list with match ALL / ANY for the included items.
+	function triMatch(group, has) {
+		var exc = keysWith(group.items, -1);
+		for (var i = 0; i < exc.length; i++) if (has(exc[i])) return false;
+		var inc = keysWith(group.items, 1);
+		if (!inc.length) return true;
+		if (group.mode === 'any') {
+			for (var j = 0; j < inc.length; j++) if (has(inc[j])) return true;
+			return false;
+		}
+		for (var k = 0; k < inc.length; k++) if (!has(inc[k])) return false;
+		return true;
+	}
+
+	function compare(a, cmp, b) {
+		switch (cmp) {
+		case '>=': return a >= b;
+		case '>': return a > b;
+		case '=': return a === b;
+		case '<=': return a <= b;
+		case '<': return a < b;
+		}
+		return true;
+	}
+
+	function matches(ctx, q, sp) {
+		var qName = id(q.name);
+		if (qName && id(sp.name).indexOf(qName) < 0) return false;
+
+		for (var key in q.cats) {
+			var want = q.cats[key];
+			if (!want) continue;
+			var flag = categoryFlag(ctx, sp, key);
+			if (want === -1 && flag) return false;
+			if (want === 1 && !flag) return false;
+			// Hiding "Can Mega Evolve" also hides the Mega formes themselves.
+			if (key === 'canmega' && want === -1 && sp.isMega) return false;
+		}
+
+		if ((q.tierBest || q.tierWorst) && !EVO_TIERS[normTier(ctx.tierOf[sp.id])]) {
+			var r = tierRank(ctx.tierOf[sp.id]);
+			if (q.tierBest && r < tierRank(q.tierBest)) return false;
+			if (q.tierWorst && r > tierRank(q.tierWorst)) return false;
+		}
+
+		for (var i = 0; i < q.stats.length; i++) {
+			var row = q.stats[i];
+			if (row.value === '' || row.value === null || isNaN(+row.value)) continue;
+			if (!compare(statValue(ctx, sp, row.stat), row.cmp, +row.value)) return false;
+		}
+
+		if (!triMatch(q.types, function (t) { return sp.types.indexOf(t) >= 0; })) return false;
+
+		if (!triMatch(q.abilities, function (a) {
+			for (var slot in sp.abilities) if (sp.abilities[slot] === a) return true;
+			return false;
+		})) return false;
+
+		// Moves last: learnset lookups are the slowest check.
+		if (!triMatch(q.moves, function (m) { return canLearn(ctx, sp.id, m); })) return false;
+
+		return true;
+	}
+
+	/**
+	 * Runs a query against a format context.
+	 * Returns { rows: [['header', text] | ['pokemon', id]], count }.
+	 * Sorting: every stat row with sort != 0 adds to a combined score. Each stat is
+	 * scaled 0..1 over the current matches, "high first" stats are added and "low
+	 * first" stats subtracted, highest score first. Ties keep Showdown's order.
+	 */
+	function runQuery(ctx, q) {
+		var groups = [];
+		var cur = { header: null, ids: [] };
+		groups.push(cur);
+		var matched = [];
+		for (var i = 0; i < ctx.base.length; i++) {
+			var row = ctx.base[i];
+			if (row[0] === 'header') {
+				cur = { header: row[1], ids: [] };
+				groups.push(cur);
+				continue;
+			}
+			var sp = ctx.species[row[1]];
+			if (matches(ctx, q, sp)) {
+				cur.ids.push(sp.id);
+				matched.push(sp.id);
+			}
+		}
+
+		var sorts = q.stats.filter(function (s) { return s.sort; });
+		var score = null;
+		if (sorts.length && matched.length) {
+			score = {};
+			var ranges = sorts.map(function (s) {
+				var min = Infinity, max = -Infinity;
+				for (var j = 0; j < matched.length; j++) {
+					var v = statValue(ctx, ctx.species[matched[j]], s.stat);
+					if (v < min) min = v;
+					if (v > max) max = v;
+				}
+				return { min: min, span: (max - min) || 1 };
+			});
+			for (var j = 0; j < matched.length; j++) {
+				var total = 0;
+				for (var k = 0; k < sorts.length; k++) {
+					var val = statValue(ctx, ctx.species[matched[j]], sorts[k].stat);
+					total += sorts[k].sort * (val - ranges[k].min) / ranges[k].span;
+				}
+				score[matched[j]] = total;
+			}
+		}
+		// A column header sort (like Showdown's own) comes first; the stat row
+		// arrows then break ties.
+		var col = q.colSort;
+		function colCompare(a, b) {
+			var sa = ctx.species[a], sb = ctx.species[b];
+			if (col.col === 'name') return (sa.name < sb.name ? -1 : sa.name > sb.name ? 1 : 0) * col.dir;
+			if (col.col === 'type' || col.col === 'ability') {
+				var ka = col.col === 'type' ? sa.types.join('/') : (sa.abilities[0] || '');
+				var kb = col.col === 'type' ? sb.types.join('/') : (sb.abilities[0] || '');
+				return (ka < kb ? -1 : ka > kb ? 1 : 0) * col.dir;
+			}
+			return (statValue(ctx, sb, col.col) - statValue(ctx, sa, col.col)) * col.dir;
+		}
+		function sortIds(ids) {
+			if (!score && !col) return ids;
+			var order = {};
+			for (var o = 0; o < ids.length; o++) order[ids[o]] = o;
+			return ids.slice().sort(function (a, b) {
+				return (col ? colCompare(a, b) : 0) || (score ? score[b] - score[a] : 0) || (order[a] - order[b]);
+			});
+		}
+
+		var rows = [];
+		if (q.group) {
+			for (var g = 0; g < groups.length; g++) {
+				if (!groups[g].ids.length) continue;
+				if (groups[g].header) rows.push(['header', groups[g].header]);
+				var ids = sortIds(groups[g].ids);
+				for (var n = 0; n < ids.length; n++) rows.push(['pokemon', ids[n]]);
+			}
+		} else {
+			var all = sortIds(matched);
+			for (var m = 0; m < all.length; m++) rows.push(['pokemon', all[m]]);
+		}
+		return { rows: rows, count: matched.length };
+	}
+
+	/*********************************************************
+	 * 4. UI
+	 *********************************************************/
+
+	var CSS = [
+		'.psas-root{position:relative;padding:4px 0 0 0}',
+		'.psas-panel{margin:0 5px 6px 5px;padding:6px 8px;border:1px solid #AAA;border-radius:4px;background:rgba(255,255,255,.55);font-size:9pt}',
+		'.dark .psas-panel{background:rgba(30,30,30,.6);border-color:#555}',
+		'.psas-tabs{display:flex;align-items:center;gap:4px;margin:0 5px 4px 5px}',
+		'.psas-tabs .psas-tab.cur{background:#E0E8F0;box-shadow:inset 0 1px 2px rgba(0,0,0,.25)}',
+		'.dark .psas-tabs .psas-tab.cur{background:#555}',
+		'.psas-spacer{flex:1}',
+		'.psas-count{font-weight:bold;margin-right:6px}',
+		'.psas-line{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:3px 0}',
+		'.psas-line > label.psas-lbl{font-weight:bold;min-width:62px}',
+		'.psas-name{width:150px}',
+		'.psas-dd{position:relative;display:inline-block}',
+		'.psas-dd-btn{max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:middle}',
+		'.psas-dd-btn.active{border-color:#4A7BB5;color:#1D4F8A;font-weight:bold}',
+		'.psas-dd-btn img{vertical-align:middle;margin:-3px 0 -2px 0}',
+		'.dark .psas-dd-btn.active{color:#9CC1EE}',
+		'.psas-pop{position:absolute;top:100%;left:0;z-index:50;width:270px;margin-top:2px;padding:5px;background:#FDFDFD;border:1px solid #888;border-radius:4px;box-shadow:0 3px 8px rgba(0,0,0,.3);color:#000}',
+		'.dark .psas-pop{background:#2A2A2A;border-color:#666;color:#DDD}',
+		'.psas-pop-head{display:flex;gap:4px;margin-bottom:4px}',
+		'.psas-pop-search{flex:1;min-width:0}',
+		'.psas-pop-list{max-height:260px;overflow-y:auto;border-top:1px solid #DDD;border-bottom:1px solid #DDD}',
+		'.dark .psas-pop-list{border-color:#444}',
+		'.psas-item{padding:2px 4px;cursor:pointer;user-select:none;white-space:nowrap}',
+		'.psas-item:hover{background:rgba(120,150,200,.18)}',
+		'.psas-item img{vertical-align:middle}',
+		'.psas-mark{display:inline-block;width:16px;text-align:center;font-weight:bold}',
+		'.psas-item.inc .psas-mark{color:#2A8A2A}',
+		'.psas-item.exc{color:#A33}',
+		'.psas-item.exc .psas-mark{color:#C22}',
+		'.psas-pop-hint{color:#777;font-size:8pt;margin-top:3px}',
+		'.psas-more{color:#777;font-style:italic;padding:2px 4px}',
+		'.psas-cat.hide{border-color:#B44;color:#A22;text-decoration:line-through}',
+		'.psas-cat.must{border-color:#3A8A3A;color:#1F6B1F;font-weight:bold}',
+		'.dark .psas-cat.hide{color:#F88}',
+		'.dark .psas-cat.must{color:#8E8}',
+		'.psas-dd-show .psas-mode{display:none}',
+		'.psas-chips{display:inline-flex;flex-wrap:wrap;gap:4px}',
+		'.psas-chip.hide{border-color:#B44;color:#A22}',
+		'.psas-chip.must{border-color:#3A8A3A;color:#1F6B1F;font-weight:bold}',
+		'.dark .psas-chip.hide{color:#F88}',
+		'.dark .psas-chip.must{color:#8E8}',
+		'.psas-chip .fa-times{opacity:.6;margin-left:2px}',
+		'.psas-stats{display:flex;flex-direction:column;align-items:flex-start;gap:3px}',
+		'.psas-statrow{display:flex;align-items:center;gap:3px}',
+		'.psas-cols{display:flex;align-items:stretch;gap:8px}',
+		'.psas-main{flex:1;min-width:0}',
+		'.psas-statbox{position:relative;flex:0 0 218px;min-height:70px;border-left:1px solid #BBB;padding-left:8px}',
+		'.dark .psas-statbox{border-color:#555}',
+		'.psas-statbox-in{position:absolute;top:0;bottom:0;left:8px;right:0;overflow-y:auto;overflow-x:hidden}',
+		'.psas-statbox-head{display:flex;align-items:center;margin:1px 0 3px 0}',
+		'.psas-statbox .button{padding:1px 4px;font-size:8pt}',
+		'.psas-statbox select.button{padding:0 1px}',
+		'.psas-statbox .psas-val{width:38px;font-size:8pt;padding:1px 2px}',
+		'.psas-statbox .psas-stats{gap:2px}',
+		'.psas-statnone{color:#888;font-size:8pt}',
+		'.psas-val{width:46px}',
+		'.psas-sort.on{border-color:#4A7BB5;color:#1D4F8A}',
+		'.dark .psas-sort.on{color:#9CC1EE}',
+		'.psas-syntax{padding:6px 8px;color:#666}',
+		'.psas-empty{padding:10px 12px;color:#777}',
+	].join('\n');
+
+	function injectCSS() {
+		if (document.getElementById('psas-style')) return;
+		var style = document.createElement('style');
+		style.id = 'psas-style';
+		style.textContent = CSS;
+		document.head.appendChild(style);
+	}
+
+	// The mounted panel. One at a time (the teambuilder shows one results area).
+	var view = null; // { room, el, root, ctx, rows, rendered, openDD }
+
+	function statLabel(stat, gen) {
+		if (gen === 1 && stat === 'spa') return 'Spc';
+		for (var i = 0; i < STATS.length; i++) if (STATS[i][0] === stat) return STATS[i][1];
+		return stat;
+	}
+
+	// Full text of a dropdown's selection (used for the hover title).
+	function ddLabel(key, title) {
+		var g = state[key];
+		var inc = keysWith(g.items, 1), exc = keysWith(g.items, -1);
+		if (!inc.length && !exc.length) return title + ': any';
+		var parts = [];
+		if (inc.length) parts.push(inc.join(g.mode === 'any' ? ' or ' : ' + '));
+		if (exc.length) parts.push('not ' + exc.join(', '));
+		return title + ': ' + parts.join('; ');
+	}
+	function typeIcon(t) {
+		return (window.Dex && Dex.getTypeIcon) ? Dex.getTypeIcon(t) : esc(t);
+	}
+	// Button text (HTML). Types show their icons. More than 2 selections get a
+	// short label so the button never grows onto a new line (the owner, 17 Dec 2026).
+	function ddButtonHTML(key, title) {
+		var g = state[key];
+		var inc = keysWith(g.items, 1), exc = keysWith(g.items, -1);
+		var total = inc.length + exc.length;
+		if (key === 'show') return esc(total ? 'Show' : 'Show: all'); // the chips list them
+		if (!total) return esc(title + ': any');
+		if (total > 2) {
+			// 3+ types that must ALL match is impossible (a Pokemon has at most 2),
+			// so show the "???" type icon then; otherwise a count.
+			if (key === 'types' && g.mode !== 'any' && inc.length > 2) return esc(title + ': ') + typeIcon('???');
+			return esc(title + ': ' + total + ' selected');
+		}
+		var show = key === 'types' ? typeIcon : esc;
+		var parts = [];
+		if (inc.length) parts.push(inc.map(show).join(g.mode === 'any' ? ' or ' : (key === 'types' ? ' ' : ' + ')));
+		if (exc.length) parts.push('not ' + exc.map(show).join(key === 'types' ? ' ' : ', '));
+		return esc(title + ': ') + parts.join('; ');
+	}
+
+	function catClass(v) { return v === -1 ? ' hide' : v === 1 ? ' must' : ''; }
+	function catText(label, v) { return (v === -1 ? '\u2717 ' : v === 1 ? '! ' : '') + label; }
+
+	function sortIcon(v) {
+		return v === 1 ? '<i class="fa fa-arrow-up"></i>' : v === -1 ? '<i class="fa fa-arrow-down"></i>' : '<i class="fa fa-sort"></i>';
+	}
+	function sortTitle(v) {
+		return v === 1 ? 'Sorting: highest first (click for lowest first)' :
+			v === -1 ? 'Sorting: lowest first (click to stop sorting)' : 'Not sorted (click to sort highest first)';
+	}
+
+	function renderStatRows(ctx) {
+		var buf = '';
+		for (var i = 0; i < state.stats.length; i++) {
+			var r = state.stats[i];
+			buf += '<span class="psas-statrow" data-i="' + i + '">';
+			buf += '<select class="button psas-stat">';
+			for (var s = 0; s < STATS.length; s++) {
+				if (ctx.gen === 1 && STATS[s][0] === 'spd') continue;
+				buf += '<option value="' + STATS[s][0] + '"' + (r.stat === STATS[s][0] ? ' selected' : '') + '>' + statLabel(STATS[s][0], ctx.gen) + '</option>';
+			}
+			buf += '</select><select class="button psas-cmp">';
+			for (var c = 0; c < COMPARATORS.length; c++) {
+				buf += '<option' + (r.cmp === COMPARATORS[c] ? ' selected' : '') + '>' + esc(COMPARATORS[c]) + '</option>';
+			}
+			buf += '</select>';
+			buf += '<input type="number" min="0" max="999" class="textbox psas-val" value="' + esc(r.value) + '" placeholder="any" />';
+			buf += '<button type="button" class="button psas-sort' + (r.sort ? ' on' : '') + '" title="' + sortTitle(r.sort) + '">' + sortIcon(r.sort) + '</button>';
+			buf += '<button type="button" class="button psas-del" title="Remove"><i class="fa fa-times"></i></button>';
+			buf += '</span>';
+		}
+		if (!state.stats.length) buf += '<span class="psas-statnone">Press + to add one</span>';
+		return buf;
+	}
+
+	function tierOptions(ctx, selected, anyLabel) {
+		var buf = '<option value="">' + anyLabel + '</option>';
+		for (var i = 0; i < ctx.tiers.length; i++) {
+			var t = ctx.tiers[i];
+			if (tierRank(t) >= 100) continue; // unranked tiers (Illegal, CAP...) can't be ranged
+			if (EVO_TIERS[t]) continue;      // NFE / LC are Show buttons instead
+			buf += '<option value="' + esc(t) + '"' + (selected === t ? ' selected' : '') + '>' + esc(t) + '</option>';
+		}
+		return buf;
+	}
+
+	function panelHTML(ctx) {
+		var buf = '<div class="psas-root">';
+		buf += '<div class="psas-tabs">';
+		buf += '<button type="button" class="button psas-tab' + (state.tab === 'advanced' ? ' cur' : '') + '" data-tab="advanced">Advanced search</button>';
+		buf += '<button type="button" class="button psas-tab' + (state.tab === 'syntax' ? ' cur' : '') + '" data-tab="syntax">Syntax search</button>';
+		buf += '<span class="psas-spacer"></span><span class="psas-count"></span>';
+		buf += '<button type="button" class="button psas-reset" title="Clear all filters"><i class="fa fa-undo"></i> Reset</button>';
+		buf += '</div>';
+
+		buf += '<div class="psas-panel psas-advanced"' + (state.tab !== 'advanced' ? ' style="display:none"' : '') + '>';
+		// Two columns: filters on the left, a compact base stats box on the
+		// right (experiment, the owner 17 Dec 2026).
+		buf += '<div class="psas-cols"><div class="psas-main">';
+		// name + dropdowns
+		buf += '<div class="psas-line"><label class="psas-lbl">Name</label>';
+		buf += '<input type="text" class="textbox psas-name" placeholder="part of a name" value="' + esc(state.name) + '" autocomplete="off" />';
+		buf += '</div>';
+		buf += '<div class="psas-line"><label class="psas-lbl">Filters</label>';
+		for (var d = 0; d < DROPDOWNS.length; d++) {
+			var key = DROPDOWNS[d][0];
+			if (key === 'abilities' && (ctx.gen < 3 || !ctx.abilities.length)) continue;
+			var g = state[key];
+			var active = keysWith(g.items, 1).length || keysWith(g.items, -1).length;
+			buf += '<span class="psas-dd" data-dd="' + key + '">';
+			buf += '<button type="button" class="button psas-dd-btn' + (active ? ' active' : '') + '" title="' + esc(ddLabel(key, DROPDOWNS[d][1])) + '">' + ddButtonHTML(key, DROPDOWNS[d][1]) + ' <i class="fa fa-caret-down"></i></button>';
+			buf += '</span>';
+		}
+		buf += '</div>';
+		// categories: a dropdown (left-click = must be, right-click = hide), with
+		// the chosen ones as buttons beside it; click a button to remove it
+		// (experiment, the owner 17 Dec 2026).
+		var showActive = keysWith(state.show.items, 1).length || keysWith(state.show.items, -1).length;
+		buf += '<div class="psas-line"><label class="psas-lbl">Show</label>';
+		buf += '<span class="psas-dd psas-dd-show" data-dd="show">';
+		buf += '<button type="button" class="button psas-dd-btn' + (showActive ? ' active' : '') + '" title="' + esc(ddLabel('show', 'Show')) + '">' + ddButtonHTML('show', 'Show') + ' <i class="fa fa-caret-down"></i></button>';
+		buf += '</span><span class="psas-chips">' + chipsHTML() + '</span>';
+		buf += '</div>';
+		// tiers
+		buf += '<div class="psas-line"><label class="psas-lbl">Tier</label>';
+		buf += 'from <select class="button psas-tierbest">' + tierOptions(ctx, state.tierBest, 'highest') + '</select>';
+		buf += ' to <select class="button psas-tierworst">' + tierOptions(ctx, state.tierWorst, 'lowest') + '</select>';
+		buf += ' <label style="margin-left:10px"><input type="checkbox" class="psas-group"' + (state.group ? ' checked' : '') + ' /> Group by tier</label>';
+		buf += '</div>';
+		buf += '</div>';
+		// stats box: header with a small + on the right, rows underneath. It
+		// scrolls instead of growing, so adding stats doesn't push the list down.
+		buf += '<div class="psas-statbox"><div class="psas-statbox-in">';
+		buf += '<div class="psas-statbox-head"><b>Base stats</b><span class="psas-spacer"></span>';
+		buf += '<button type="button" class="button psas-addstat" title="Add a base stat filter"><i class="fa fa-plus"></i></button></div>';
+		buf += '<div class="psas-stats">' + renderStatRows(ctx) + '</div>';
+		buf += '</div></div></div>';
+		buf += '</div>';
+
+		buf += '<div class="psas-panel psas-syntax"' + (state.tab !== 'syntax' ? ' style="display:none"' : '') + '>';
+		buf += 'Syntax search (typed queries, and exporting the current filters as text) is coming in a later version. ';
+		buf += 'Use the Advanced search tab for now.</div>';
+
+		buf += '<ul class="utilichart psas-results"></ul>';
+		buf += '</div>';
+		return buf;
+	}
+
+	function chipsHTML() {
+		var buf = '';
+		for (var c = 0; c < CATEGORIES.length; c++) {
+			var label = CATEGORIES[c][1], v = state.show.items[label];
+			if (!v) continue;
+			buf += '<button type="button" class="button psas-chip' + catClass(v) + '" data-v="' + esc(label) + '" title="' +
+				(v === 1 ? 'Only showing these' : 'Hiding these') + ' (click to remove)">' +
+				(v === 1 ? '\u2713 ' : '\u2717 ') + esc(label) + ' <i class="fa fa-times"></i></button>';
+		}
+		return buf;
+	}
+	// Copy the Show dropdown (labels) into state.cats (keys) for the engine.
+	function syncCats() {
+		state.cats = {};
+		for (var c = 0; c < CATEGORIES.length; c++) {
+			var v = state.show.items[CATEGORIES[c][1]];
+			if (v) state.cats[CATEGORIES[c][0]] = v;
+		}
+	}
+
+	function optionsFor(ctx, key) {
+		if (key === 'show') return CATEGORIES.map(function (c) { return c[1]; });
+		if (key === 'types') return ctx.types;
+		if (key === 'abilities') return ctx.abilities;
+		return getMoveList(ctx);
+	}
+
+	var POP_LIMIT = 250;
+	function renderPopList(pop, key) {
+		var ctx = view.ctx;
+		var g = state[key];
+		var q = id(pop.querySelector('.psas-pop-search').value);
+		var all = optionsFor(ctx, key);
+		// selected items first, then the rest
+		var chosen = [], rest = [];
+		for (var i = 0; i < all.length; i++) {
+			if (q && id(all[i]).indexOf(q) < 0) continue;
+			(g.items[all[i]] ? chosen : rest).push(all[i]);
+		}
+		if (q) {
+			// Best matches first, so Enter picks what you meant: "tailw" should
+			// give Tailwind before Tail Whip.
+			var spaced = q.length;
+			var rank = function (v) {
+				var lower = v.toLowerCase().replace(/[^a-z0-9 ]+/g, '');
+				if (id(v) === q) return 0;
+				if (lower.slice(0, spaced) === q) return 1;
+				if (id(v).indexOf(q) === 0) return 2;
+				if ((' ' + lower).indexOf(' ' + q) >= 0) return 3;
+				return 4;
+			};
+			rest.sort(function (a, b) { return (rank(a) - rank(b)) || (a < b ? -1 : a > b ? 1 : 0); });
+		}
+		var list = chosen.concat(rest);
+		var buf = '';
+		var n = Math.min(list.length, POP_LIMIT);
+		for (var j = 0; j < n; j++) {
+			var v = list[j], st = g.items[v] || 0;
+			buf += '<div class="psas-item' + (st === 1 ? ' inc' : st === -1 ? ' exc' : '') + '" data-v="' + esc(v) + '">';
+			buf += '<span class="psas-mark">' + (st === 1 ? '\u2713' : st === -1 ? '\u2717' : '') + '</span>';
+			if (key === 'types' && window.Dex && Dex.getTypeIcon) buf += Dex.getTypeIcon(v) + ' ';
+			buf += esc(v) + '</div>';
+		}
+		if (list.length > n) buf += '<div class="psas-more">' + (list.length - n) + ' more, type to narrow down</div>';
+		if (!list.length) buf += '<div class="psas-more">No matches</div>';
+		pop.querySelector('.psas-pop-list').innerHTML = buf;
+		pop.querySelector('.psas-mode').textContent = g.mode === 'any' ? 'Match ANY' : 'Match ALL';
+		pop.querySelector('.psas-mode').title = g.mode === 'any' ?
+			'Pokemon need at least one ticked item (click for ALL)' : 'Pokemon need every ticked item (click for ANY)';
+	}
+
+	function openDropdown(dd) {
+		closeDropdown();
+		var key = dd.getAttribute('data-dd');
+		var pop = document.createElement('div');
+		pop.className = 'psas-pop';
+		pop.innerHTML = '<div class="psas-pop-head">' +
+			'<input type="text" class="textbox psas-pop-search" placeholder="Filter list" autocomplete="off" />' +
+			'<button type="button" class="button psas-mode"></button>' +
+			'<button type="button" class="button psas-clear" title="Clear this filter">Clear</button></div>' +
+			'<div class="psas-pop-list"></div>' +
+			'<div class="psas-pop-hint">Left-click: include \u2713. Right-click: exclude \u2717. Click again to clear.</div>';
+		dd.appendChild(pop);
+		view.openDD = dd;
+		// Keep the popup inside the results pane (it scrolls sideways otherwise).
+		var pane = view.el.getBoundingClientRect();
+		var box = pop.getBoundingClientRect();
+		if (box.right > pane.right - 6) {
+			pop.style.left = Math.min(0, pane.right - 6 - box.right) + 'px';
+		}
+		renderPopList(pop, key);
+		pop.querySelector('.psas-pop-search').focus();
+	}
+	function closeDropdown() {
+		if (!view || !view.openDD) return;
+		var pop = view.openDD.querySelector('.psas-pop');
+		if (pop) pop.parentNode.removeChild(pop);
+		view.openDD = null;
+	}
+
+	function refreshDropdownButton(dd) {
+		var key = dd.getAttribute('data-dd');
+		var title = '';
+		for (var i = 0; i < DROPDOWNS.length; i++) if (DROPDOWNS[i][0] === key) title = DROPDOWNS[i][1];
+		if (key === 'show') title = 'Show';
+		var g = state[key];
+		var btn = dd.querySelector('.psas-dd-btn');
+		btn.innerHTML = ddButtonHTML(key, title) + ' <i class="fa fa-caret-down"></i>';
+		btn.title = ddLabel(key, title);
+		btn.className = 'button psas-dd-btn' + ((keysWith(g.items, 1).length || keysWith(g.items, -1).length) ? ' active' : '');
+	}
+
+	// Left click toggles include, right click toggles exclude (the owner, 17 Dec 2026: no cycling in the dropdowns).
+	function toggleItem(key, value, toExclude) {
+		var items = state[key].items;
+		var want = toExclude ? -1 : 1;
+		if (items[value] === want) delete items[value];
+		else items[value] = want;
+	}
+
+	function rowHTML(row, first) {
+		if (row[0] === 'header') return '<li class="result"><h3>' + esc(row[1]) + '</h3></li>';
+		var room = view.room;
+		var sp = view.ctx.species[row[1]];
+		var attrs = '';
+		var classes = [];
+		if (room.curSet && id(room.curSet.species) === sp.id) classes.push('cur');
+		if (first && state.name) classes.push('hover'); // lets Enter in the name boxes pick it
+		if (classes.length) attrs = ' class="' + classes.join(' ') + '"';
+		// Showdown's own row renderer: same columns, tier, icons and styling.
+		return room.search.renderPokemonRow(sp, 0, 0, '', attrs);
+	}
+
+	// Column headers like Showdown's own list. Click: sort (stats highest first,
+	// names A-Z), again: reverse, third time: off.
+	function sortRowHTML() {
+		var c = state.colSort ? state.colSort.col : null;
+		var gen = view.ctx.gen;
+		function b(cls, col, label) {
+			return '<button class="sortcol ' + cls + (c === col ? ' cur' : '') + '"' + (col ? ' data-sort="' + col + '"' : '') + '>' + label + '</button>';
+		}
+		var buf = '<li class="result psas-sortrow"><div class="sortrow">';
+		buf += b('numsortcol', null, c ? 'Reset' : 'Sort: ');
+		buf += b('pnamesortcol', 'name', 'Name');
+		buf += b('typesortcol', 'type', 'Types');
+		buf += b('abilitysortcol', 'ability', 'Abilities');
+		buf += b('statsortcol', 'hp', 'HP') + b('statsortcol', 'atk', 'Atk') + b('statsortcol', 'def', 'Def');
+		if (gen >= 2) buf += b('statsortcol', 'spa', 'SpA') + b('statsortcol', 'spd', 'SpD');
+		else buf += b('statsortcol', 'spa', 'Spc');
+		buf += b('statsortcol', 'spe', 'Spe') + b('statsortcol', 'bst', 'BST');
+		buf += '</div></li>';
+		return buf;
+	}
+	function toggleColSort(col) {
+		var cs = state.colSort;
+		if (!col) state.colSort = null;
+		else if (!cs || cs.col !== col) state.colSort = { col: col, dir: 1 };
+		else if (cs.dir === 1) cs.dir = -1;
+		else state.colSort = null;
+	}
+
+	function renderMore() {
+		if (!view || !view.rows) return;
+		var ul = view.root.querySelector('.psas-results');
+		var end = Math.min(view.rows.length, view.rendered + CHUNK);
+		var buf = '';
+		for (var i = view.rendered; i < end; i++) buf += rowHTML(view.rows[i], i === view.firstPokemon);
+		ul.insertAdjacentHTML('beforeend', buf);
+		view.rendered = end;
+	}
+
+	function runSearch() {
+		if (!view) return;
+		var t0 = performance.now();
+		syncCats();
+		var res = runQuery(view.ctx, state);
+		view.rows = res.rows;
+		view.rendered = 0;
+		view.firstPokemon = -1;
+		for (var i = 0; i < res.rows.length; i++) if (res.rows[i][0] === 'pokemon') { view.firstPokemon = i; break; }
+		var ul = view.root.querySelector('.psas-results');
+		ul.innerHTML = sortRowHTML() + (res.count ? '' : '<li class="psas-empty">No Pok\u00e9mon match these filters.</li>');
+		renderMore();
+		// keep rendering until the visible area is filled
+		while (view.rendered < view.rows.length && view.el.scrollHeight <= view.el.clientHeight + 200) renderMore();
+		var total = Object.keys(view.ctx.legal).length;
+		view.root.querySelector('.psas-count').textContent = res.count + ' of ' + total + ' Pok\u00e9mon';
+		view.lastMs = Math.round(performance.now() - t0);
+	}
+
+	var timers = {};
+	function debounce(name, fn, ms) {
+		clearTimeout(timers[name]);
+		timers[name] = setTimeout(fn, ms);
+	}
+
+	function bindPanel(root) {
+		root.addEventListener('click', function (e) {
+			var t = e.target;
+			var el;
+			if ((el = t.closest('.psas-sortrow .sortcol'))) {
+				// Ours, not Showdown's: stop it reaching the site's own sort handler.
+				e.preventDefault();
+				e.stopPropagation();
+				toggleColSort(el.getAttribute('data-sort'));
+				runSearch();
+				return;
+			}
+			if ((el = t.closest('.psas-item'))) {
+				var key = el.closest('.psas-dd').getAttribute('data-dd');
+				toggleItem(key, el.getAttribute('data-v'), false);
+				afterItemChange(el.closest('.psas-dd'));
+				return;
+			}
+			if ((el = t.closest('.psas-mode'))) {
+				var dd = el.closest('.psas-dd'), g = state[dd.getAttribute('data-dd')];
+				g.mode = g.mode === 'any' ? 'all' : 'any';
+				afterItemChange(dd);
+				return;
+			}
+			if ((el = t.closest('.psas-clear'))) {
+				var dd2 = el.closest('.psas-dd');
+				state[dd2.getAttribute('data-dd')].items = {};
+				afterItemChange(dd2);
+				return;
+			}
+			if ((el = t.closest('.psas-dd-btn'))) {
+				var parent = el.closest('.psas-dd');
+				if (view.openDD === parent) closeDropdown();
+				else openDropdown(parent);
+				return;
+			}
+			if (t.closest('.psas-pop')) return;
+			if ((el = t.closest('.psas-tab'))) {
+				state.tab = el.getAttribute('data-tab');
+				var tabs = root.querySelectorAll('.psas-tab');
+				for (var i = 0; i < tabs.length; i++) tabs[i].classList.toggle('cur', tabs[i] === el);
+				root.querySelector('.psas-advanced').style.display = state.tab === 'advanced' ? '' : 'none';
+				root.querySelector('.psas-syntax').style.display = state.tab === 'syntax' ? '' : 'none';
+				return;
+			}
+			if (t.closest('.psas-reset')) {
+				var group = state.group, tab = state.tab;
+				state = defaultState();
+				state.group = group;
+				state.tab = tab;
+				remount();
+				return;
+			}
+			if ((el = t.closest('.psas-chip'))) {
+				delete state.show.items[el.getAttribute('data-v')];
+				afterItemChange(root.querySelector('.psas-dd-show'));
+				return;
+			}
+			if ((el = t.closest('.psas-cat'))) {
+				var ck = el.getAttribute('data-cat');
+				var cv = state.cats[ck] || 0;
+				cv = cv === 0 ? -1 : cv === -1 ? 1 : 0;
+				if (cv) state.cats[ck] = cv; else delete state.cats[ck];
+				var label = '';
+				for (var c = 0; c < CATEGORIES.length; c++) if (CATEGORIES[c][0] === ck) label = CATEGORIES[c][1];
+				el.className = 'button psas-cat' + catClass(cv);
+				el.textContent = catText(label, cv);
+				runSearch();
+				return;
+			}
+			if (t.closest('.psas-addstat')) {
+				state.stats.push({ stat: 'spe', cmp: '>=', value: '', sort: 0 });
+				rerenderStats();
+				var box = view.root.querySelector('.psas-statbox-in');
+				if (box) box.scrollTop = box.scrollHeight;
+				return;
+			}
+			var sr = t.closest('.psas-statrow');
+			if (sr) {
+				var idx = +sr.getAttribute('data-i');
+				if (t.closest('.psas-del')) {
+					state.stats.splice(idx, 1);
+					rerenderStats();
+					runSearch();
+				} else if (t.closest('.psas-sort')) {
+					var r = state.stats[idx];
+					r.sort = r.sort === 0 ? 1 : r.sort === 1 ? -1 : 0;
+					var b = t.closest('.psas-sort');
+					b.className = 'button psas-sort' + (r.sort ? ' on' : '');
+					b.title = sortTitle(r.sort);
+					b.innerHTML = sortIcon(r.sort);
+					runSearch();
+				}
+			}
+		});
+		root.addEventListener('contextmenu', function (e) {
+			var el = e.target.closest('.psas-item');
+			if (!el) return;
+			e.preventDefault();
+			toggleItem(el.closest('.psas-dd').getAttribute('data-dd'), el.getAttribute('data-v'), true);
+			afterItemChange(el.closest('.psas-dd'));
+		});
+		root.addEventListener('input', function (e) {
+			var t = e.target;
+			if (t.classList.contains('psas-name')) {
+				state.name = t.value;
+				debounce('search', runSearch, 120);
+			} else if (t.classList.contains('psas-pop-search')) {
+				var dd = t.closest('.psas-dd');
+				renderPopList(dd.querySelector('.psas-pop'), dd.getAttribute('data-dd'));
+			} else if (t.classList.contains('psas-val')) {
+				state.stats[+t.closest('.psas-statrow').getAttribute('data-i')].value = t.value;
+				debounce('search', runSearch, 200);
+			}
+		});
+		root.addEventListener('change', function (e) {
+			var t = e.target;
+			var sr = t.closest('.psas-statrow');
+			if (sr && t.classList.contains('psas-stat')) {
+				state.stats[+sr.getAttribute('data-i')].stat = t.value;
+				runSearch();
+			} else if (sr && t.classList.contains('psas-cmp')) {
+				state.stats[+sr.getAttribute('data-i')].cmp = t.value;
+				runSearch();
+			} else if (t.classList.contains('psas-tierbest')) {
+				state.tierBest = t.value;
+				runSearch();
+			} else if (t.classList.contains('psas-tierworst')) {
+				state.tierWorst = t.value;
+				runSearch();
+			} else if (t.classList.contains('psas-group')) {
+				state.group = t.checked;
+				runSearch();
+			}
+		});
+		root.addEventListener('keydown', function (e) {
+			if (e.key === 'Escape' && view && view.openDD) {
+				closeDropdown();
+				e.stopPropagation();
+				return;
+			}
+			// Enter in a dropdown's search box includes the top item that isn't ticked or crossed yet,
+			// then clears the box so the next item can be typed.
+			if (e.key === 'Enter' && e.target.classList.contains('psas-pop-search')) {
+				e.preventDefault();
+				e.stopPropagation();
+				var top = e.target.closest('.psas-pop').querySelector('.psas-item:not(.inc):not(.exc)');
+				if (!top) return;
+				var ddEl = e.target.closest('.psas-dd');
+				var ddKey = ddEl.getAttribute('data-dd');
+				var v = top.getAttribute('data-v');
+				if (state[ddKey].items[v] !== 1) state[ddKey].items[v] = 1;
+				e.target.value = '';
+				afterItemChange(ddEl);
+				return;
+			}
+			// Enter in our name box adds the first result, like the site's own box.
+			if (e.key === 'Enter' && e.target.classList.contains('psas-name')) {
+				e.preventDefault();
+				var a = root.querySelector('.psas-results a[data-entry]');
+				if (a) a.click();
+			}
+		});
+	}
+
+	function afterItemChange(dd) {
+		var pop = dd.querySelector('.psas-pop');
+		if (pop) renderPopList(pop, dd.getAttribute('data-dd'));
+		refreshDropdownButton(dd);
+		var chips = view.root.querySelector('.psas-chips');
+		if (chips) chips.innerHTML = chipsHTML();
+		runSearch();
+	}
+
+	function rerenderStats() {
+		view.root.querySelector('.psas-stats').innerHTML = renderStatRows(view.ctx);
+	}
+
+	// Close an open dropdown when clicking anywhere else.
+	document.addEventListener('mousedown', function (e) {
+		if (view && view.openDD && !view.openDD.contains(e.target)) closeDropdown();
+	}, true);
+
+	/*********************************************************
+	 * 5. Hooks into Showdown's teambuilder
+	 *********************************************************/
+
+	function prepareEngine(room) {
+		var format = (room.curTeam && room.curTeam.format) || 'gen9';
+		var engine = room.search.engine;
+		if (!engine.typedSearch || engine.typedSearch.searchType !== 'pokemon' || engine.psasFormat !== format) {
+			engine.setType('pokemon', format, '');
+			engine.psasFormat = format;
+		}
+		return buildContext(engine.typedSearch, format);
+	}
+
+	function mount(room) {
+		var el = room.$chart[0];
+		var ctx = prepareEngine(room);
+		closeDropdown();
+		el.innerHTML = panelHTML(ctx);
+		view = { room: room, el: el, root: el.querySelector('.psas-root'), ctx: ctx, rows: null, rendered: 0, openDD: null };
+		bindPanel(view.root);
+		if (!el.psasScrollBound) {
+			el.psasScrollBound = true;
+			el.addEventListener('scroll', function () {
+				if (!view || view.el !== el || !view.rows) return;
+				if (el.scrollTop + el.clientHeight > el.scrollHeight - 600) renderMore();
+			});
+		}
+		// Keyup already updates us via updateChart; this also catches paste and
+		// autocomplete, which fire no keyup.
+		var nativeInput = room.$('input[name=pokemon]')[0];
+		if (nativeInput && !nativeInput.psasBound) {
+			nativeInput.psasBound = true;
+			nativeInput.addEventListener('input', function () {
+				if (room.curChartType === 'pokemon') room.updateChart();
+			});
+		}
+		el.scrollTop = 0;
+		runSearch();
+	}
+
+	function remount() {
+		if (view) mount(view.room);
+	}
+
+	// Called instead of Showdown's own Pokemon chart.
+	function showPokemonChart(room, pokemonChanged) {
+		var search = room.search;
+		search.psasActive = true;
+		search.renderingDone = true; // stop Showdown's lazy list from appending rows
+		search.qName = room.curChartName;
+		var nativeVal = room.$('input[name=pokemon]').val() || '';
+		var el = room.$chart[0];
+		var fresh = !view || view.el !== el || !el.querySelector('.psas-root') || pokemonChanged ||
+			view.ctx.format !== ((room.curTeam && room.curTeam.format) || 'gen9');
+		if (fresh) {
+			// Typing in a new slot starts with an empty name; other filters persist.
+			state.name = '';
+			mount(room);
+			view.nativeVal = nativeVal;
+			return;
+		}
+		if (nativeVal !== view.nativeVal) {
+			// Typing in Showdown's own Pokemon box drives our Name filter.
+			view.nativeVal = nativeVal;
+			state.name = nativeVal;
+			var nameBox = view.root.querySelector('.psas-name');
+			if (nameBox) nameBox.value = nativeVal;
+			runSearch();
+		}
+	}
+
+	function dataReady() {
+		return window.BattlePokedex && window.BattleTeambuilderTable && window.BattleMovedex && window.DexSearch;
+	}
+
+	function install() {
+		var TR = window.TeambuilderRoom, BS = window.BattleSearch;
+		if (!TR || !BS || !TR.prototype.updateChart || TR.prototype.updateChart.psas) return false;
+		injectCSS();
+
+		var origFind = BS.prototype.find;
+		BS.prototype.find = function () {
+			if (this.psasActive) return false;
+			return origFind.apply(this, arguments);
+		};
+		var origScroll = BS.prototype.updateScroll;
+		BS.prototype.updateScroll = function () {
+			if (this.psasActive) return;
+			return origScroll.apply(this, arguments);
+		};
+
+		var origUpdateChart = TR.prototype.updateChart;
+		var updateChart = function (pokemonChanged) {
+			if (this.curChartType === 'pokemon' && this.search && this.$chart && dataReady() && !window.PSAS_DISABLED) {
+				try {
+					return showPokemonChart(this, pokemonChanged);
+				} catch (err) {
+					console.error(LOG, 'falling back to the normal list:', err);
+				}
+			}
+			if (this.search && this.search.psasActive) {
+				this.search.psasActive = false;
+				this.search.qName = null; // force Showdown to redraw its own list
+				if (view && view.el === (this.$chart && this.$chart[0])) view = null;
+			}
+			return origUpdateChart.apply(this, arguments);
+		};
+		updateChart.psas = true;
+		TR.prototype.updateChart = updateChart;
+
+		// Monotype/Monothreat: Showdown pre-filters the list to the team's type when
+		// adding a Pokemon. Carry that over as a Type filter.
+		var origAdd = TR.prototype.addPokemon;
+		TR.prototype.addPokemon = function () {
+			var ret = origAdd.apply(this, arguments);
+			try {
+				var f = this.search && this.search.engine && this.search.engine.filters;
+				if (f && view && view.room === this) {
+					var changed = false;
+					for (var i = 0; i < f.length; i++) {
+						if (f[i][0] === 'type' && state.types.items[f[i][1]] !== 1) {
+							state.types.items[f[i][1]] = 1;
+							changed = true;
+						}
+					}
+					this.search.engine.filters = null;
+					if (changed) remount();
+				}
+			} catch (err) {
+				console.error(LOG, err);
+			}
+			return ret;
+		};
+
+		// If a teambuilder is already open on a Pokemon chart, redraw it.
+		try {
+			var tb = window.app && app.rooms && app.rooms.teambuilder;
+			if (tb && tb.curChartType === 'pokemon' && tb.curSet) tb.updateChart(true);
+		} catch (err) {}
+
+		console.log(LOG, 'v' + VERSION + ' installed');
+		return true;
+	}
+
+	// Debug/console access, and the engine for the future syntax tab.
+	window.PSAS = {
+		version: VERSION,
+		getState: function () { return state; },
+		runQuery: runQuery,
+		defaultState: defaultState,
+		lastSearchMs: function () { return view && view.lastMs; },
+	};
+
+	if (!install()) {
+		var tries = 0;
+		var timer = setInterval(function () {
+			if (install() || ++tries > 240) clearInterval(timer);
+		}, 500);
+	}
+})();
