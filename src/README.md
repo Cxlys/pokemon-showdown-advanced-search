@@ -1,7 +1,7 @@
 # Showdown Advanced Search (userscript)
 
 Replaces the Pokemon list in Pokemon Showdown's teambuilder with an advanced
-search. Version 1.0.1.
+search. Version 1.0.3.
 
 ## Install (Tampermonkey, Chrome)
 1. Make sure Tampermonkey can run scripts: right-click the Tampermonkey icon >
@@ -12,7 +12,11 @@ search. Version 1.0.1.
    and press Ctrl+S.
 4. Open or reload https://play.pokemonshowdown.com/teambuilder.
 
-To update: paste the new version over the old one in the dashboard and save.
+Quicker on a phone: open the script's gist link (the `@downloadURL` at the
+top of the script) and Tampermonkey offers to install it. Installed that way,
+Tampermonkey also checks the gist for new versions by itself.
+
+To update by hand: paste the new version over the old one in the dashboard and save.
 
 ### Auto-update while developing (recommended)
 Instead of pasting the script, install `src/dev-loader.user.js` in the same

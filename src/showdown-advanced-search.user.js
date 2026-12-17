@@ -1,12 +1,14 @@
 // ==UserScript==
 // @name         Showdown Advanced Search
 // @namespace    https://play.pokemonshowdown.com/
-// @version      1.0.1
+// @version      1.0.3
 // @description  Replaces the Pokemon list in Pokemon Showdown's teambuilder with an advanced search: include/exclude filters, match all/any, base stat limits, multi-stat sorting, categories, tier ranges and a typed syntax search.
 // @match        https://play.pokemonshowdown.com/*
 // @match        https://*.psim.us/*
 // @grant        none
 // @run-at       document-idle
+// @updateURL    https://gist.githubusercontent.com/Cxlys/d050fb551752967102db71c5262be77e/raw/showdown-advanced-search.user.js
+// @downloadURL  https://gist.githubusercontent.com/Cxlys/d050fb551752967102db71c5262be77e/raw/showdown-advanced-search.user.js
 // ==/UserScript==
 
 /*
@@ -34,7 +36,7 @@
 (function () {
 	'use strict';
 
-	var VERSION = '1.0.1';
+	var VERSION = '1.0.3';
 	var LOG = '[Advanced Search]';
 
 	/*********************************************************
@@ -1310,6 +1312,8 @@
 		buf += '<span class="psas-infowrap"><button type="button" class="button psas-sxhelp" title="Syntax help"><i class="fa fa-question"></i></button></span>';
 		buf += '</div>';
 		buf += '<div class="psas-sxerrors"></div>';
+		// Same Group by tier setting as the Advanced tab (the owner, 17 Dec 2026).
+		buf += '<div class="psas-line psas-groupline"><label><input type="checkbox" class="psas-group"' + (state.group ? ' checked' : '') + ' /> Group by tier</label></div>';
 		buf += '</div>';
 
 		buf += '<ul class="utilichart psas-results"></ul>';
@@ -1547,6 +1551,13 @@
 			view.sxParsed = parsed;
 			q = syntaxQuery(view.ctx, parsed, state.group);
 			if (state.colSort) q.colSort = state.colSort;
+			// group: in the query wins over the checkbox; show that on the box.
+			var sxGroup = view.root.querySelector('.psas-syntax .psas-group');
+			if (sxGroup) {
+				sxGroup.disabled = parsed.group !== null;
+				sxGroup.checked = parsed.group !== null ? parsed.group : state.group;
+				sxGroup.parentNode.title = parsed.group !== null ? 'Set by group: in the query' : '';
+			}
 			ignored = parsed.errors.length;
 		}
 		var res = runQuery(view.ctx, q);
@@ -1957,6 +1968,9 @@
 				runSearch();
 			} else if (t.classList.contains('psas-group')) {
 				state.group = t.checked;
+				// Keep the Advanced and Syntax tab checkboxes in step.
+				var boxes = root.querySelectorAll('.psas-group');
+				for (var gi = 0; gi < boxes.length; gi++) if (boxes[gi] !== t) boxes[gi].checked = t.checked;
 				runSearch();
 			}
 		});
@@ -2056,6 +2070,45 @@
 		return buildContext(engine.typedSearch, format);
 	}
 
+	// Window-level listeners for the current results box. Showdown makes a new
+	// box each time the list reopens, so the old box's listeners are removed
+	// first; otherwise they kept every old list in memory (about 1.3 MB each).
+	var bound = null;
+	function bindWindow(el) {
+		if (bound && bound.el === el) return;
+		if (bound) {
+			window.removeEventListener('scroll', bound.scroll, { capture: true });
+			window.removeEventListener('resize', bound.resize);
+			if (bound.ro) bound.ro.disconnect();
+			bound = null;
+		}
+		var onScroll = function (e) {
+			if (!view || view.el !== el || !view.rows || view.rendered >= view.rows.length) return;
+			// Ignore unrelated scrolling (chat, our own dropdown lists).
+			if (e.target !== document && !e.target.contains(el)) return;
+			fillVisible();
+		};
+		// Phones: the teambuilder room scrolls, not the results box. Scroll
+		// events don't bubble, so listen in the capture phase to get both.
+		window.addEventListener('scroll', onScroll, { passive: true, capture: true });
+		// Only width changes matter. On phones the box grows taller with every
+		// batch of rows, which used to re-run the layout code each time.
+		// The window width counts too: under 640px the box is always 640px wide
+		// and Showdown scales it to fit.
+		var lastW = '';
+		var onResize = function () {
+			if (!view || view.el !== el) return;
+			var w = el.clientWidth + '/' + window.innerWidth;
+			if (w === lastW) return;
+			lastW = w;
+			fitWidth();
+		};
+		var ro = null;
+		if (window.ResizeObserver) { ro = new ResizeObserver(onResize); ro.observe(el); }
+		window.addEventListener('resize', onResize);
+		bound = { el: el, scroll: onScroll, resize: onResize, ro: ro };
+	}
+
 	function mount(room) {
 		var el = room.$chart[0];
 		var ctx = prepareEngine(room);
@@ -2063,18 +2116,6 @@
 		el.innerHTML = panelHTML(ctx);
 		view = { room: room, el: el, root: el.querySelector('.psas-root'), ctx: ctx, rows: null, rendered: 0, openDD: null };
 		bindPanel(view.root);
-		if (!el.psasScrollBound) {
-			el.psasScrollBound = true;
-			var onScroll = function (e) {
-				if (!view || view.el !== el || !view.rows || view.rendered >= view.rows.length) return;
-				// Ignore unrelated scrolling (chat, our own dropdown lists).
-				if (e.target !== document && !e.target.contains(el)) return;
-				fillVisible();
-			};
-			// Phones: the teambuilder room scrolls, not the results box. Scroll
-			// events don't bubble, so listen in the capture phase to get both.
-			window.addEventListener('scroll', onScroll, { passive: true, capture: true });
-		}
 		// Keyup already updates us via updateChart; this also catches paste and
 		// autocomplete, which fire no keyup.
 		var nativeInput = room.$('input[name=pokemon]')[0];
@@ -2084,23 +2125,7 @@
 				if (room.curChartType === 'pokemon') room.updateChart();
 			});
 		}
-		if (!el.psasResizeBound) {
-			el.psasResizeBound = true;
-			// Only width changes matter. On phones the box grows taller with every
-			// batch of rows, which used to re-run the layout code each time.
-			// The window width counts too: under 640px the box is always 640px wide
-			// and Showdown scales it to fit.
-			var lastW = '';
-			var onResize = function () {
-				if (!view || view.el !== el) return;
-				var w = el.clientWidth + '/' + window.innerWidth;
-				if (w === lastW) return;
-				lastW = w;
-				fitWidth();
-			};
-			if (window.ResizeObserver) new ResizeObserver(onResize).observe(el);
-			window.addEventListener('resize', onResize);
-		}
+		bindWindow(el);
 		fitWidth();
 		fitChips();
 		el.scrollTop = 0;
