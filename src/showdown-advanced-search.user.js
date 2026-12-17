@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Showdown Advanced Search
 // @namespace    https://play.pokemonshowdown.com/
-// @version      0.2.2
+// @version      0.3.0
 // @description  Replaces the Pokemon list in Pokemon Showdown's teambuilder with an advanced search: include/exclude filters, match all/any, base stat limits, multi-stat sorting, categories, tier ranges and a typed syntax search.
 // @match        https://play.pokemonshowdown.com/*
 // @match        https://*.psim.us/*
@@ -34,7 +34,7 @@
 (function () {
 	'use strict';
 
-	var VERSION = '0.2.2';
+	var VERSION = '0.3.0';
 	var LOG = '[Advanced Search]';
 
 	/*********************************************************
@@ -45,7 +45,6 @@
 		['hp', 'HP'], ['atk', 'Atk'], ['def', 'Def'], ['spa', 'SpA'],
 		['spd', 'SpD'], ['spe', 'Spe'], ['bst', 'BST'],
 	];
-	var COMPARATORS = ['>=', '>', '=', '<=', '<'];
 	var CATEGORIES = [
 		['legendary', 'Legendary'],
 		['mythical', 'Mythical'],
@@ -79,7 +78,9 @@
 			types: { mode: 'all', items: {} },     // items: { value: 1 (include) | -1 (exclude) }
 			abilities: { mode: 'all', items: {} },
 			moves: { mode: 'all', items: {} },
-			stats: [],                              // { stat, cmp, value, sort: 0 | 1 (high first) | -1 (low first) }
+			ranges: {},                             // base stat sliders: { stat: [low | null, high | null] }, null = no limit
+			statSort: {},                           // { stat: 1 (high first) | -1 (low first) }
+			stats: [],                              // made from ranges + statSort by syncStats(): { stat, cmp, value, sort }
 			cats: {},                               // { key: -1 (hide) | 1 (must be) }
 			show: { mode: 'all', items: {} },      // Show dropdown, by label; copied into cats
 			colSort: null,                          // { col, dir: 1 | -1 } from the column headers
@@ -168,6 +169,15 @@
 				ctx.canMega[id(from)] = true;
 			}
 		}
+		// BST slider range: lowest to highest BST in this format's list.
+		ctx.bstMin = Infinity;
+		ctx.bstMax = 0;
+		for (var bid in ctx.species) {
+			var bst = statValue(ctx, ctx.species[bid], 'bst');
+			if (bst < ctx.bstMin) ctx.bstMin = bst;
+			if (bst > ctx.bstMax) ctx.bstMax = bst;
+		}
+		if (ctx.bstMin > ctx.bstMax) { ctx.bstMin = 0; ctx.bstMax = 1530; }
 		ctx.types = Object.keys(typeSet).sort();
 		ctx.abilities = Object.keys(abilSet).sort();
 		ctx.tiers = Object.keys(tierSet).sort(function (a, b) {
@@ -782,21 +792,53 @@
 		'.dark .psas-chip.hide{color:#F88}',
 		'.dark .psas-chip.must{color:#8E8}',
 		'.psas-chip .fa-times{opacity:.6;margin-left:2px}',
-		'.psas-stats{display:flex;flex-direction:column;align-items:flex-start;gap:3px}',
-		'.psas-statrow{display:flex;align-items:center;gap:3px}',
+		'.psas-stats{display:flex;flex-direction:column;gap:1px}',
+		'.psas-srow{display:flex;align-items:center;gap:4px;height:18px}',
+		'.psas-slbl{flex:0 0 26px;font-size:8pt;font-weight:bold}',
+		'.psas-sval{flex:none;min-width:54px;display:flex;align-items:center;justify-content:flex-end;font-size:8pt;color:#888;white-space:nowrap}',
+		'.psas-sval.on{color:inherit;font-weight:bold}',
+		// --r is half a thumb's width: the track, fill and thumbs all use it, so
+		// they line up. Selectors are long to beat Showdown's own slider styles
+		// (including its :hover/:focus ones).
+		'.psas-dual{--r:6px;position:relative;flex:1;min-width:60px;height:16px}',
+		'.psas-dual::before{content:"";position:absolute;left:var(--r);right:var(--r);top:50%;margin-top:-1px;height:2px;border-radius:1px;background:#AAA}',
+		'.dark .psas-dual::before{background:#777}',
+		'.psas-dfill{position:absolute;top:50%;margin-top:-2px;height:4px;border-radius:2px;background:#4A7BB5}',
+		'.psas-root .psas-dual input[type=range]{position:absolute;left:0;top:0;width:100%;height:100%;margin:0;padding:0;background:none;pointer-events:none;-webkit-appearance:none;-moz-appearance:none;appearance:none;outline:none}',
+		'.psas-root .psas-dual input.top{z-index:3}',
+		'.psas-root .psas-dual input[type=range]::-webkit-slider-runnable-track{width:100%;height:100%;background:none;border:0;box-shadow:none}',
+		'.psas-root .psas-dual input[type=range]::-moz-range-track{height:100%;background:none;border:0;box-shadow:none}',
+		// The circle is drawn as a background, so the thumb can be bigger than it looks on phones.
+		'.psas-root .psas-dual input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;box-sizing:border-box;pointer-events:auto;width:calc(2 * var(--r));height:100%;margin:0;border:0;border-radius:0;box-shadow:none;background:radial-gradient(circle,#4A7BB5 4.5px,#FFF 5px,#FFF 5.5px,rgba(0,0,0,.35) 6px,transparent 6.5px);cursor:grab}',
+		'.psas-root .psas-dual input[type=range]::-moz-range-thumb{box-sizing:border-box;pointer-events:auto;width:calc(2 * var(--r));height:100%;border:0;border-radius:0;box-shadow:none;background:radial-gradient(circle,#4A7BB5 4.5px,#FFF 5px,#FFF 5.5px,rgba(0,0,0,.35) 6px,transparent 6.5px);cursor:grab}',
+		'.psas-root .psas-dual input[type=range]:hover::-webkit-slider-thumb,.psas-root .psas-dual input[type=range]:focus::-webkit-slider-thumb{background:radial-gradient(circle,#2F5F99 4.5px,#FFF 5px,#FFF 5.5px,rgba(0,0,0,.6) 6px,transparent 6.5px)}',
+		'.psas-root .psas-dual input[type=range]:active::-webkit-slider-thumb{cursor:grabbing}',
+		'.psas-bound{cursor:text;box-sizing:border-box;min-width:21px;padding:0 1px;border-radius:2px;text-align:right}',
+		'.psas-bound[data-b="1"]{text-align:left}',
+		'.psas-bound:hover{background:rgba(127,127,127,.25)}',
+		// No spinner arrows: they would need a wider box, which squeezes the slider.
+		'.psas-root .psas-boundin{width:28px;box-sizing:border-box;font-size:8pt;padding:0 2px;margin:0;height:16px;-moz-appearance:textfield;appearance:textfield}',
+		'.psas-boundin::-webkit-inner-spin-button,.psas-boundin::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}',
+		'.psas-srow .psas-sreset{flex:none;box-sizing:border-box;width:18px;padding:0;text-align:center;font-size:8pt;line-height:14px}',
 		'.psas-cols{display:flex;align-items:stretch;gap:8px}',
 		'.psas-main{flex:1;min-width:0}',
 		'.psas-statbox{position:relative;flex:0 0 206px;min-height:70px;border-left:1px solid #BBB;padding-left:8px}',
 		'.dark .psas-statbox{border-color:#555}',
-		'.psas-statbox-in{position:absolute;top:0;bottom:0;left:8px;right:0;display:flex;flex-direction:column}',
+		'.psas-statbox-in{display:flex;flex-direction:column}',
 		'.psas-statbox-head{flex:none;display:flex;align-items:center;gap:3px;margin:1px 0 3px 0}',
-		'.psas-stats-scroll{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden}',
 		// Narrow screens (phones): the base stats box goes under the filters.
-		'.psas-narrow .psas-cols{flex-direction:column;gap:6px}',
-		'.psas-narrow .psas-statbox{flex:none;min-height:0;border-left:0;border-top:1px solid #BBB;padding:6px 0 0 0}',
+		'.psas-narrow .psas-cols{flex-direction:column;gap:4px}',
+		'.psas-narrow .psas-statbox{flex:none;min-height:0;border-left:0;border-top:1px solid #BBB;padding:3px 0 0 0}',
 		'.dark .psas-narrow .psas-statbox{border-color:#555}',
-		'.psas-narrow .psas-statbox-in{position:static}',
-		'.psas-narrow .psas-stats-scroll{max-height:150px}',
+		// Wider slider thumbs for fingers, but compact rows so the box stays short.
+		'.psas-narrow .psas-dual{--r:12px;height:20px}',
+		'.psas-narrow .psas-stats{gap:0}',
+		'.psas-narrow .psas-statbox-head{margin:0 0 1px 0}',
+		'.psas-narrow .psas-srow{height:20px;gap:6px}',
+		'.psas-narrow .psas-bound{min-width:28px}',
+		'.psas-root.psas-narrow .psas-boundin,.psas-narrow .psas-boundin.textbox{height:18px;width:40px;font-size:10pt;padding-top:0;padding-bottom:0}',
+		'.psas-narrow .psas-srow .psas-sreset{width:auto;padding:1px 5px;line-height:normal}',
+		'.psas-narrow .psas-sval{line-height:20px}',
 		// Tabs on the first line; count and buttons on the second.
 		'.psas-narrow .psas-tabs{flex-wrap:wrap}',
 		'.psas-narrow .psas-spacer-tabs{flex:0 0 100%;height:0}',
@@ -807,12 +849,7 @@
 		'.psas-narrow .psas-infopop{max-width:100%;box-sizing:border-box;white-space:normal}',
 		'.psas-statbox .button{padding:1px 4px;font-size:8pt}',
 		'.psas-statbox select.button{padding:0 1px}',
-		'.psas-statbox .psas-val{width:38px;font-size:8pt;padding:1px 2px}',
-		'.psas-statbox .psas-stats{gap:2px}',
-		'.psas-statnone{color:#888;font-size:8pt}',
 		'.psas-val{width:46px}',
-		'.psas-sort.on{border-color:#4A7BB5;color:#1D4F8A}',
-		'.dark .psas-sort.on{color:#9CC1EE}',
 		'.psas-sxwrap{position:relative;flex:1;min-width:0;display:flex}',
 		'.psas-sx{flex:1;min-width:0;width:auto}',
 		'.psas-sxmark{position:absolute;top:0;bottom:0;left:0;right:0;z-index:2;pointer-events:none;overflow:hidden;display:flex;align-items:center;white-space:pre;color:transparent;box-sizing:border-box}',
@@ -890,36 +927,133 @@
 	function catClass(v) { return v === -1 ? ' hide' : v === 1 ? ' must' : ''; }
 	function catText(label, v) { return (v === -1 ? '\u2717 ' : v === 1 ? '! ' : '') + label; }
 
-	function sortIcon(v) {
-		return v === 1 ? '<i class="fa fa-arrow-up"></i>' : v === -1 ? '<i class="fa fa-arrow-down"></i>' : '<i class="fa fa-sort"></i>';
+	// Slider limits: 0-255 for each stat (no base stat is higher), and the
+	// lowest to highest BST in this format for BST.
+	function statLimits(ctx, stat) {
+		return stat === 'bst' ? [ctx.bstMin, ctx.bstMax] : [0, 255];
 	}
-	function sortTitle(v) {
-		return v === 1 ? 'Sorting: highest first (click for lowest first)' :
-			v === -1 ? 'Sorting: lowest first (click to stop sorting)' : 'Not sorted (click to sort highest first)';
+	function statRange(ctx, stat) {
+		var lim = statLimits(ctx, stat), r = state.ranges[stat] || [null, null];
+		var lo = r[0] === null ? lim[0] : Math.max(lim[0], Math.min(lim[1], r[0]));
+		var hi = r[1] === null ? lim[1] : Math.max(lim[0], Math.min(lim[1], r[1]));
+		return { min: lim[0], max: lim[1], lo: Math.min(lo, hi), hi: Math.max(lo, hi), on: !!state.ranges[stat] };
 	}
-
+	function fillStyle(rg) {
+		var span = (rg.max - rg.min) || 1;
+		// Inset by half a thumb (--r), so the bar ends under the middle of the thumbs.
+		return 'left:calc(var(--r) + (100% - 2 * var(--r)) * ' + ((rg.lo - rg.min) / span) + ');' +
+			'right:calc(var(--r) + (100% - 2 * var(--r)) * ' + ((rg.max - rg.hi) / span) + ')';
+	}
+	// Where the thumbs overlap, the one with more room to move goes on top: the
+	// low one in the upper half, the high one in the lower half.
+	function lowOnTop(lo, rg) {
+		return lo > (rg.min + rg.max) / 2;
+	}
+	function boundHTML(which, value) {
+		return '<span class="psas-bound" data-b="' + which + '" title="Click to type the ' +
+			(which ? 'highest' : 'lowest') + ' value">' + value + '</span>';
+	}
+	function statRowHTML(ctx, stat) {
+		var rg = statRange(ctx, stat);
+		var buf = '<div class="psas-srow" data-stat="' + stat + '">';
+		buf += '<span class="psas-slbl">' + statLabel(stat, ctx.gen) + '</span>';
+		buf += '<span class="psas-dual"><span class="psas-dfill" style="' + fillStyle(rg) + '"></span>';
+		buf += '<input type="range" class="psas-rlo' + (lowOnTop(rg.lo, rg) ? ' top' : '') + '" min="' + rg.min + '" max="' + rg.max + '" step="1" value="' + rg.lo + '" aria-label="' + statLabel(stat, ctx.gen) + ' minimum" />';
+		buf += '<input type="range" class="psas-rhi" min="' + rg.min + '" max="' + rg.max + '" step="1" value="' + rg.hi + '" aria-label="' + statLabel(stat, ctx.gen) + ' maximum" />';
+		buf += '</span>';
+		// Click a number to type an exact value (the owner, 17 Dec 2026).
+		buf += '<span class="psas-sval' + (rg.on ? ' on' : '') + '">' +
+			boundHTML(0, rg.lo) + '\u2013' + boundHTML(1, rg.hi) + '</span>';
+		buf += '<button type="button" class="button psas-sreset" title="Reset this stat"><i class="fa fa-undo"></i></button>';
+		buf += '</div>';
+		return buf;
+	}
 	function renderStatRows(ctx) {
 		var buf = '';
-		for (var i = 0; i < state.stats.length; i++) {
-			var r = state.stats[i];
-			buf += '<span class="psas-statrow" data-i="' + i + '">';
-			buf += '<select class="button psas-stat">';
-			for (var s = 0; s < STATS.length; s++) {
-				if (ctx.gen === 1 && STATS[s][0] === 'spd') continue;
-				buf += '<option value="' + STATS[s][0] + '"' + (r.stat === STATS[s][0] ? ' selected' : '') + '>' + statLabel(STATS[s][0], ctx.gen) + '</option>';
-			}
-			buf += '</select><select class="button psas-cmp">';
-			for (var c = 0; c < COMPARATORS.length; c++) {
-				buf += '<option' + (r.cmp === COMPARATORS[c] ? ' selected' : '') + '>' + esc(COMPARATORS[c]) + '</option>';
-			}
-			buf += '</select>';
-			buf += '<input type="number" min="0" max="999" class="textbox psas-val" value="' + esc(r.value) + '" placeholder="any" />';
-			buf += '<button type="button" class="button psas-sort' + (r.sort ? ' on' : '') + '" title="' + sortTitle(r.sort) + '">' + sortIcon(r.sort) + '</button>';
-			buf += '<button type="button" class="button psas-del" title="Remove"><i class="fa fa-times"></i></button>';
-			buf += '</span>';
+		for (var s = 0; s < STATS.length; s++) {
+			if (ctx.gen === 1 && STATS[s][0] === 'spd') continue;
+			buf += statRowHTML(ctx, STATS[s][0]);
 		}
-		if (!state.stats.length) buf += '<span class="psas-statnone">Press + to add one</span>';
 		return buf;
+	}
+	// Turns the sliders and sort buttons into the engine's stat rows.
+	function syncStats() {
+		var rows = [];
+		for (var s = 0; s < STATS.length; s++) {
+			var stat = STATS[s][0], rg = state.ranges[stat], so = state.statSort[stat] || 0;
+			var first = rows.length;
+			if (rg && rg[0] !== null) rows.push({ stat: stat, cmp: '>=', value: rg[0], sort: 0 });
+			if (rg && rg[1] !== null) rows.push({ stat: stat, cmp: '<=', value: rg[1], sort: 0 });
+			if (so) {
+				if (rows.length > first) rows[first].sort = so;
+				else rows.push({ stat: stat, cmp: '>=', value: '', sort: so });
+			}
+		}
+		state.stats = rows;
+	}
+	// Reads one slider row after a drag and updates the state and the row.
+	function onSlider(input) {
+		var row = input.closest('.psas-srow'), stat = row.getAttribute('data-stat');
+		var loIn = row.querySelector('.psas-rlo'), hiIn = row.querySelector('.psas-rhi');
+		var lo = +loIn.value, hi = +hiIn.value;
+		if (lo > hi) {
+			if (input === loIn) { lo = hi; loIn.value = lo; } else { hi = lo; hiIn.value = hi; }
+		}
+		var lim = statLimits(view.ctx, stat);
+		var nlo = lo <= lim[0] ? null : lo, nhi = hi >= lim[1] ? null : hi;
+		if (nlo === null && nhi === null) delete state.ranges[stat];
+		else state.ranges[stat] = [nlo, nhi];
+		refreshStatRow(row);
+	}
+	// Updates a row in place to match the state. The row's elements are kept, so
+	// a click or drag that has just started on one of them still works.
+	function refreshStatRow(row) {
+		var rg = statRange(view.ctx, row.getAttribute('data-stat'));
+		var loIn = row.querySelector('.psas-rlo'), hiIn = row.querySelector('.psas-rhi');
+		if (+loIn.value !== rg.lo) loIn.value = rg.lo;
+		if (+hiIn.value !== rg.hi) hiIn.value = rg.hi;
+		loIn.classList.toggle('top', lowOnTop(rg.lo, rg));
+		row.querySelector('.psas-dfill').setAttribute('style', fillStyle(rg));
+		var b = row.querySelectorAll('.psas-bound');
+		for (var i = 0; i < b.length; i++) b[i].textContent = b[i].getAttribute('data-b') === '1' ? rg.hi : rg.lo;
+		row.querySelector('.psas-sval').classList.toggle('on', rg.on);
+	}
+	// Sets one end of a stat's range from a typed number; the other end moves
+	// with it if they would cross.
+	function setBound(stat, which, value) {
+		var lim = statLimits(view.ctx, stat), rg = statRange(view.ctx, stat);
+		var v = Math.round(+value);
+		if (value === '' || isNaN(v)) return;
+		v = Math.max(lim[0], Math.min(lim[1], v));
+		var lo = rg.lo, hi = rg.hi;
+		if (which === 0) { lo = v; if (hi < lo) hi = lo; } else { hi = v; if (lo > hi) lo = hi; }
+		var nlo = lo <= lim[0] ? null : lo, nhi = hi >= lim[1] ? null : hi;
+		if (nlo === null && nhi === null) delete state.ranges[stat];
+		else state.ranges[stat] = [nlo, nhi];
+	}
+	// Turns a clicked number into a small text box.
+	function editBound(span) {
+		var row = span.closest('.psas-srow'), stat = row.getAttribute('data-stat');
+		var lim = statLimits(view.ctx, stat);
+		var input = document.createElement('input');
+		input.type = 'number';
+		input.className = 'textbox psas-boundin';
+		input.min = lim[0];
+		input.max = lim[1];
+		input.value = span.textContent;
+		input.setAttribute('data-b', span.getAttribute('data-b'));
+		span.parentNode.replaceChild(input, span);
+		input.focus();
+		input.select();
+	}
+	function finishBound(input, keep) {
+		if (input.psasDone) return;
+		input.psasDone = true;
+		var row = input.closest('.psas-srow'), which = +input.getAttribute('data-b');
+		if (keep) setBound(row.getAttribute('data-stat'), which, input.value);
+		input.outerHTML = boundHTML(which, '');
+		refreshStatRow(row);
+		if (keep) runSearch();
 	}
 
 	function tierOptions(ctx, selected, anyLabel) {
@@ -987,8 +1121,10 @@
 		// underneath scroll, so adding stats doesn't push the list down.
 		buf += '<div class="psas-statbox"><div class="psas-statbox-in">';
 		buf += '<div class="psas-statbox-head"><b>Base stats</b><span class="psas-spacer"></span>';
-		buf += rowReset('stats');
-		buf += '<button type="button" class="button psas-addstat" title="Add a base stat filter"><i class="fa fa-plus"></i></button></div>';
+		// Clears every stat at once: an eraser, so it doesn't look like the
+		// per-stat reset buttons below it (the owner, 17 Dec 2026).
+		buf += '<button type="button" class="button psas-rowreset" data-reset="stats" title="Reset all base stats"><i class="fa fa-eraser"></i></button>';
+		buf += '</div>';
 		buf += '<div class="psas-stats-scroll"><div class="psas-stats">' + renderStatRows(ctx) + '</div></div>';
 		buf += '</div></div></div>';
 		buf += '</div>';
@@ -1226,6 +1362,7 @@
 		if (!view) return;
 		var t0 = performance.now();
 		syncCats();
+		syncStats();
 		var q = state, ignored = 0;
 		if (state.tab === 'syntax') {
 			var parsed = parseSyntax(view.ctx, state.syntaxRun);
@@ -1406,7 +1543,8 @@
 			if ((el = t.closest('.psas-rowreset'))) {
 				var kind = el.getAttribute('data-reset');
 				if (kind === 'stats') {
-					state.stats = [];
+					state.ranges = {};
+					state.statSort = {};
 					rerenderStats();
 					runSearch();
 					return;
@@ -1434,6 +1572,7 @@
 			if ((el = t.closest('.psas-copysx'))) {
 				// Syntax tab: the text in the box. Advanced tab: its filters as syntax.
 				syncCats();
+				syncStats();
 				var sxText = state.tab === 'syntax' ? root.querySelector('.psas-sx').value : stateToSyntax(state);
 				copyText(sxText, el);
 				return;
@@ -1476,28 +1615,15 @@
 				runSearch();
 				return;
 			}
-			if (t.closest('.psas-addstat')) {
-				state.stats.push({ stat: 'spe', cmp: '>=', value: '', sort: 0 });
-				rerenderStats();
-				var box = view.root.querySelector('.psas-stats-scroll');
-				if (box) box.scrollTop = box.scrollHeight;
-				return;
-			}
-			var sr = t.closest('.psas-statrow');
-			if (sr) {
-				var idx = +sr.getAttribute('data-i');
-				if (t.closest('.psas-del')) {
-					state.stats.splice(idx, 1);
-					rerenderStats();
+			var srow = t.closest('.psas-srow');
+			if (srow) {
+				var sStat = srow.getAttribute('data-stat');
+				if (t.closest('.psas-sreset')) {
+					delete state.ranges[sStat];
+					refreshStatRow(srow);
 					runSearch();
-				} else if (t.closest('.psas-sort')) {
-					var r = state.stats[idx];
-					r.sort = r.sort === 0 ? 1 : r.sort === 1 ? -1 : 0;
-					var b = t.closest('.psas-sort');
-					b.className = 'button psas-sort' + (r.sort ? ' on' : '');
-					b.title = sortTitle(r.sort);
-					b.innerHTML = sortIcon(r.sort);
-					runSearch();
+				} else if (t.closest('.psas-bound')) {
+					editBound(t.closest('.psas-bound'));
 				}
 			}
 		});
@@ -1519,21 +1645,19 @@
 			} else if (t.classList.contains('psas-pop-search')) {
 				var dd = t.closest('.psas-dd');
 				renderPopList(dd.querySelector('.psas-pop'), dd.getAttribute('data-dd'));
-			} else if (t.classList.contains('psas-val')) {
-				state.stats[+t.closest('.psas-statrow').getAttribute('data-i')].value = t.value;
-				debounce('search', runSearch, 200);
+			} else if (t.classList.contains('psas-rlo') || t.classList.contains('psas-rhi')) {
+				onSlider(t); // moves the bar and numbers only; the search runs on release
 			}
 		});
 		root.addEventListener('change', function (e) {
 			var t = e.target;
-			var sr = t.closest('.psas-statrow');
-			if (sr && t.classList.contains('psas-stat')) {
-				state.stats[+sr.getAttribute('data-i')].stat = t.value;
+			if (t.classList.contains('psas-rlo') || t.classList.contains('psas-rhi')) {
+				// Fires when the handle is let go (or after arrow keys).
+				onSlider(t);
 				runSearch();
-			} else if (sr && t.classList.contains('psas-cmp')) {
-				state.stats[+sr.getAttribute('data-i')].cmp = t.value;
-				runSearch();
-			} else if (t.classList.contains('psas-tierbest')) {
+				return;
+			}
+			if (t.classList.contains('psas-tierbest')) {
 				state.tierBest = t.value;
 				runSearch();
 			} else if (t.classList.contains('psas-tierworst')) {
@@ -1544,7 +1668,22 @@
 				runSearch();
 			}
 		});
+		// Pressing anywhere else applies an open number box. Touching a slider
+		// doesn't move the focus by itself, so this can't rely on focusout alone.
+		root.addEventListener('pointerdown', function (e) {
+			var open = root.querySelector('.psas-boundin');
+			if (open && e.target !== open) finishBound(open, true);
+		});
+		root.addEventListener('focusout', function (e) {
+			if (e.target.classList && e.target.classList.contains('psas-boundin')) finishBound(e.target, true);
+		});
 		root.addEventListener('keydown', function (e) {
+			if (e.target.classList.contains('psas-boundin') && (e.key === 'Enter' || e.key === 'Escape')) {
+				e.preventDefault();
+				e.stopPropagation();
+				finishBound(e.target, e.key === 'Enter');
+				return;
+			}
 			if (e.key === 'Escape' && view && view.openDD) {
 				closeDropdown();
 				e.stopPropagation();

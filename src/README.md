@@ -1,7 +1,7 @@
 # Showdown Advanced Search (userscript)
 
 Replaces the Pokemon list in Pokemon Showdown's teambuilder with an advanced
-search. Version 0.2.2.
+search. Version 0.3.0.
 
 ## Install (Tampermonkey, Chrome)
 1. Make sure Tampermonkey can run scripts: right-click the Tampermonkey icon >
@@ -51,10 +51,13 @@ Pokemon list now has a search panel on top:
 - **Column headers** above the results (Name, Types, Abilities, HP ... BST)
   sort like Showdown's own: click once (stats highest first), again to reverse,
   a third time to turn off.
-- **Base stats** (box on the right): press + to add rows like `Spe >= 100`. The
-  box scrolls when it is full, so the list doesn't move down. The arrow button
-  sorts by that stat (up = highest first, down = lowest first). Several sorted
-  rows combine, e.g. SpA up + Spe down puts high-SpA, low-Speed Pokemon first.
+- **Base stats** (box on the right; under the filters on phones): one slider
+  per stat with two handles, for the lowest and highest value (0 to 255; BST
+  runs from the lowest to the highest BST in the format). The search runs when
+  you let go of a handle. Click either number to type an exact value (Enter to
+  apply, Esc to cancel). The small reset button clears that stat; the eraser in
+  the header clears them all. To sort by a
+  stat, use the column headers above the results, or `sort:` in the Syntax tab.
 - Each row (and the base stats box) has a small reset button on the right.
 - **Reset All** clears all filters. The search icon at the end of that
   row (the info button) shows the version and credits. The count shows how
