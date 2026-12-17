@@ -124,10 +124,13 @@ Filter UI (visual builder now; a Scryfall-style typed syntax is a maybe-later):
   Per-format tier lists and bans live in `BattleTeambuilderTable`
   (teambuilder-tables.js), not pokedex.js; reuse `BattlePokemonSearch`'s
   format handling where possible.
-- Reset button that clears all filters, plus per-row reset buttons (v0.1.7).
-- Top bar button (v0.1.8): fa-search icon left of the sound icon. Opens a
-  native Showdown Popup showing "Showdown Advanced Search" and the version
-  from the `VERSION` constant.
+- "Reset All" button that clears all filters, plus per-row reset buttons
+  (v0.1.7; renamed "Reset All" in v0.1.9).
+- Info button (v0.1.9): fa-search button in the panel's tabs row, right of
+  "Reset All". Click shows a small popover with "Showdown Advanced Search"
+  and the version from the `VERSION` constant; clicking it again or
+  anywhere else closes it. (A top bar button was tried in v0.1.8 and
+  dropped: Showdown redraws the user bar and removes it.)
 - Match count showing how many Pokemon match.
 - Later, with the syntax tab: "export to syntax" turns the current filters
   into a syntax string, so a search can be saved and reused by pasting it.
@@ -177,7 +180,7 @@ Filter UI (visual builder now; a Scryfall-style typed syntax is a maybe-later):
 - v0.1.3 userscript in `src/`, merged into `main` (merge commit 0d35d34).
   All feature branches are merged and deleted; only `main` remains.
   Install steps in `src/README.md`.
-- `feature/layout-polish` is checked out at v0.1.8 (ee88716), not merged
+- `feature/layout-polish` is checked out at v0.1.9 (65f8378), not merged
   into `main` yet.
 - Research notes live in `research/` (local only, ignored by git).
 
