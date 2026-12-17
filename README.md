@@ -1,8 +1,8 @@
-## Advanced Search for Pokémon Showdown
+# Advanced Search for Pokémon Showdown
 
 This project is an attempt at creating a more seamless search engine for Pokémon Showdown using filters and syntax-based searching, inspired by syntax-based search systems like Magic: The Gathering's fan-made Scryfall.
 
-### Declaration of AI Usage
+## Declaration of AI Usage
 
 I'd like to take the start of this project to declare that this project was heavily developed using AI, notably Claude Opus 5.5, as part of an attempt to learn Agentic Engineering. Most code, including HTML/CSS and logic written in JavaScript was written by Claude with my oversight. Claude was also used in order to help making the syntax for the tool, and for debugging memory issues.
 
@@ -10,13 +10,13 @@ Besides this, all ideas used in this project are mine, including the search func
 
 Either way, this project is heavily vibe-coded, but all AI coding efforts went towards logic and UI via CSS. No art was generated for this project, nor any music or any other human-subjective media. All icons were part of the Font Awesome pack, and any avatars used were included in the Pokémon Showdown pack.
 
-### How it works
+## How it works
 
 When Pokémon Showdown is launched, it sends a set of files to the browser to provide it with the information it needs to run on the client-side. For this case, we use the two files `pokedex.js` and `teambuilder-set.js`, which represent the list of Pokémon and their legality in each of Pokémon Showdown's formats respectively.
 
 This application intercepts these files (or, less intercepts them and more reads them) and uses them to create its own search functionality, removing Pokémon Showdown's search in favour of ours. 
 
-### What it does
+## What it does
 
 The application includes multiple improved ways to search the list of legal Pokémon that were already there before. For example:
 - **Types**: You can select one or more types to search from. This may be searched in an ANY or an ALL fashion. ANY searches for any Pokémon that match one or more of the described criteria, whereas all searches for Pokemon that match **both** criteria.
@@ -46,27 +46,29 @@ For example, you can create a Show tag called 'Weather Setter' that includes the
 
 Finally, with the syntax-based searching, this also allows you to **export and save your searches**. There is a button that allows you to copy to clipboard your Advanced Search, which can be re-used later or turned into a custom Show tag.
 
-### Compatibility
+## Compatibility
 
 This project has been tested on Google Chrome (159.0.8154.59, if that matters) and on Firefox Android with no issues. Please let me know if you have any issues on your browser and I'll be happy to work on it.
 
-#### Desktop (Chrome, Edge, Firefox)
+## Install
+
+### Desktop (Chrome, Edge, Firefox)
 1. Install the [Tampermonkey](https://www.tampermonkey.net/) extension.
 2. In Chrome or Edge, open the extension's details and turn on **Allow user scripts** (on older versions, enable Developer mode in `chrome://extensions` instead).
-3. Open [the script](RAW_SCRIPT_URL). Tampermonkey shows an install page, so click **Install**.
+3. Open [the script](https://gist.githubusercontent.com/Cxlys/d050fb551752967102db71c5262be77e/raw/showdown-advanced-search.user.js). Tampermonkey shows an install page, so click **Install**.
 4. Open or reload [Pokémon Showdown](https://play.pokemonshowdown.com), go to the Teambuilder and pick a Pokémon slot. The advanced search panel appears above the list.
 
-#### Mobile
+### Mobile
 1. Use a browser that supports extensions, such as Microsoft Edge, Firefox or Kiwi on Android, or Safari with the Tampermonkey app on iOS.
-2. Install Tampermonkey, then open [the script](RAW_SCRIPT_URL) and tap **Install**.
+2. Install Tampermonkey, then open [the script](https://gist.githubusercontent.com/Cxlys/d050fb551752967102db71c5262be77e/raw/showdown-advanced-search.user.js) and tap **Install**.
 
-#### Updating
+### Updating
 Tampermonkey checks for updates automatically. To update straight away, open the Tampermonkey menu and choose **Check for userscript updates**, then reload Showdown.
 
-#### Manual install
+### Manual install
 If the install page doesn't appear, copy the script's contents, open the Tampermonkey Dashboard, click **+** (Create a new script), paste over the template and save.
 
-### Credits
+## Credits
 - **[Pokémon Showdown](https://github.com/smogon/pokemon-showdown-client)** by Guangcong Luo and contributors. This script builds on Showdown's client and its data (Pokédex, learnsets and teambuilder tables).
 - **[Smogon](https://www.smogon.com/)** for the tiers and formats used throughout.
 - **[Tampermonkey](https://www.tampermonkey.net/)** for running the script.
