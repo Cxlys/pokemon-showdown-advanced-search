@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Showdown Advanced Search
 // @namespace    https://play.pokemonshowdown.com/
-// @version      0.5.2
+// @version      0.5.3
 // @description  Replaces the Pokemon list in Pokemon Showdown's teambuilder with an advanced search: include/exclude filters, match all/any, base stat limits, multi-stat sorting, categories, tier ranges and a typed syntax search.
 // @match        https://play.pokemonshowdown.com/*
 // @match        https://*.psim.us/*
@@ -34,7 +34,7 @@
 (function () {
 	'use strict';
 
-	var VERSION = '0.5.2';
+	var VERSION = '0.5.3';
 	var LOG = '[Advanced Search]';
 
 	/*********************************************************
@@ -94,6 +94,15 @@
 		try { window.localStorage.setItem(SETTINGS_KEY, JSON.stringify({ hidden: settings.hidden, custom: settings.custom })); } catch (err) {}
 	}
 	function customKey(name) { return 'my:' + id(name); }
+	// A flag name compared word by word: case, and spaces vs dashes, don't matter.
+	function flagWords(name) { return ('' + name).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim(); }
+	// The flag's name as written in syntax: lower case, spaces kept (quoted when needed).
+	function customName(key) {
+		for (var i = 0; i < settings.custom.length; i++) {
+			if (customKey(settings.custom[i].name) === key) return settings.custom[i].name.toLowerCase();
+		}
+		return key.slice(3);
+	}
 	// The Show list: built-in categories that aren't turned off, then custom flags.
 	function allCategories() {
 		var out = [];
@@ -636,11 +645,15 @@
 			r = resolveName(value, allNames(window.BattleMovedex, getMoveList(ctx)), getMoveList(ctx), 'move');
 			return r.error ? r : { node: { t: 'move', v: r.name } };
 		case 'is':
-			var myIds = settings.custom.map(function (f) { return id(f.name); });
-			var isList = IS_VALUES.concat(myIds);
-			r = resolveName(value, isList, isList, 'is: value');
+			// Custom flags need their full name, spaces kept: is:"speed control" or
+			// is:speed-control, not is:speedcontrol or is:speed (the owner).
+			var want = flagWords(value);
+			for (var fi = 0; fi < settings.custom.length; fi++) {
+				if (flagWords(settings.custom[fi].name) === want) return { node: { t: 'is', v: customKey(settings.custom[fi].name) } };
+			}
+			r = resolveName(value, IS_VALUES, IS_VALUES, 'is: value');
 			if (r.error) return r;
-			return { node: { t: 'is', v: IS_VALUES.indexOf(r.name) >= 0 ? r.name : 'my:' + r.name } };
+			return { node: { t: 'is', v: r.name } };
 		case 'egg':
 			r = resolveName(value, dexValues(ctx, 'eggGroups'), dexValues(ctx, 'eggGroups'), 'egg group');
 			return r.error ? r : { node: { t: 'egg', v: r.name } };
@@ -846,7 +859,7 @@
 		group(st.abilities, 'a');
 		group(st.moves, 'm');
 		var cats = {};
-		for (var c in (st.cats || {})) cats[c.indexOf('my:') === 0 ? c.slice(3) : c] = st.cats[c];
+		for (var c in (st.cats || {})) cats[c.indexOf('my:') === 0 ? customName(c) : c] = st.cats[c];
 		group({ mode: st.catMode || 'all', items: cats }, 'is');
 		if (st.tierWorst) parts.push('tier>=' + id(st.tierWorst));
 		if (st.tierBest) parts.push('tier<=' + id(st.tierBest));
@@ -1640,7 +1653,7 @@
 			var k = CATEGORIES[c][0];
 			buf += '<label><input type="checkbox" class="psas-setflag" data-k="' + k + '"' + (settings.hidden.indexOf(k) < 0 ? ' checked' : '') + ' /> ' + esc(CATEGORIES[c][1]) + '</label>';
 		}
-		buf += '</div><div class="psas-sethead">My flags <small>(made from a syntax query; also usable as <code>is:name</code>)</small></div><div class="psas-mylist">';
+		buf += '</div><div class="psas-sethead">My flags <small>(made from a syntax query; also usable as <code>is:name</code>, <code>is:"two words"</code> or <code>is:two-words</code>)</small></div><div class="psas-mylist">';
 		if (!settings.custom.length) buf += '<div class="psas-mynone">None yet.</div>';
 		for (var f = 0; f < settings.custom.length; f++) {
 			buf += '<div class="psas-myflag"><b>' + esc(settings.custom[f].name) + '</b> <code class="psas-mycopy" data-i="' + f + '" title="Click to copy: ' + esc(settings.custom[f].query) + '">' + esc(settings.custom[f].query) + '</code>' +
