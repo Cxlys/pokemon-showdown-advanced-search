@@ -56,8 +56,9 @@ Pokemon list now has a search panel on top:
   sorts by that stat (up = highest first, down = lowest first). Several sorted
   rows combine, e.g. SpA up + Spe down puts high-SpA, low-Speed Pokemon first.
 - Each row (and the base stats box) has a small reset button on the right.
-- **Reset All** clears all filters. The search icon next to it shows the
-  script's name and version. The count shows how many legal Pokemon match.
+- **Reset All** clears all filters. The search icon at the end of that
+  row (the info button) shows the version and credits. The count shows how
+  many legal Pokemon match.
 - Click a result (or press Enter in a name box) to put it on the team.
 
 Only Pokemon legal in the team's format are listed (Showdown's own legal list).
@@ -71,8 +72,9 @@ Keys: `t:`/`type:`, `a:`/`ability:`, `m:`/`move:`, `n:`/`name:` (or a bare word)
 `is:` (legendary, mythical, mega, canmega, nfe, lc, paradox), `tier:ou`, `tier>=uu`,
 stats such as `spe>=100`, `sort:spa,-spe`, `group:none`. A space means and; use `or`
 and brackets for either; `-` or `not` excludes. Bad terms are underlined and skipped.
-"From Advanced" fills the box with the Advanced tab's filters, and the copy button
-copies the query. The ? button shows the full list.
+The copy button beside the info button copies the query; on the Advanced tab it copies
+the Advanced filters written as syntax, ready to paste into the Syntax box.
+The ? button shows the full list.
 
 ## Turn it off quickly
 In the browser console: `PSAS_DISABLED = true` (Showdown's own list comes

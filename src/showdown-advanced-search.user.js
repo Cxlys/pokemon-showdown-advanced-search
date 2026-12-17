@@ -749,6 +749,13 @@
 		'.psas-infopop{position:absolute;top:100%;right:0;z-index:50;margin-top:2px;padding:6px 10px;white-space:nowrap;background:#FDFDFD;border:1px solid #888;border-radius:4px;box-shadow:0 3px 8px rgba(0,0,0,.3);color:#000;font-size:9pt}',
 		'.dark .psas-infopop{background:#2A2A2A;border-color:#666;color:#DDD}',
 		'.psas-infopop p{margin:2px 0}',
+		'.psas-about{display:flex;align-items:center;gap:10px;padding-right:44px}',
+		'.psas-avatarbox{flex:none;width:80px;height:80px;border:1px solid #AAA;border-radius:4px;background:rgba(127,127,127,.12)}',
+		'.psas-avatarbox img{display:block;width:80px;height:80px}',
+		'.psas-links{position:absolute;right:6px;bottom:4px;display:flex;gap:7px}',
+		'.psas-link{font-size:11pt;color:inherit;opacity:.7;text-decoration:none}',
+		'.psas-link:hover{opacity:1}',
+		'.psas-link .fa-coffee:hover{color:#29ABE0}',
 		'.psas-pop{position:absolute;top:100%;left:0;z-index:50;width:270px;margin-top:2px;padding:5px;background:#FDFDFD;border:1px solid #888;border-radius:4px;box-shadow:0 3px 8px rgba(0,0,0,.3);color:#000}',
 		'.dark .psas-pop{background:#2A2A2A;border-color:#666;color:#DDD}',
 		'.psas-pop-head{display:flex;gap:4px;margin-bottom:4px}',
@@ -799,7 +806,6 @@
 		'.dark .psas-sxerrors{color:#F88}',
 		'.psas-sxerrors div{margin:1px 0}',
 		'.psas-sxerrors code{background:rgba(127,127,127,.15);padding:0 3px;border-radius:2px}',
-		'.psas-sxhint{color:#777;font-size:8pt;margin-top:3px}',
 		'.psas-helppop{white-space:normal;width:330px;text-align:left}',
 		'.psas-helppop table{border-collapse:collapse;margin:3px 0}',
 		'.psas-helppop td{padding:1px 6px 1px 0;vertical-align:top}',
@@ -919,7 +925,9 @@
 		buf += '<button type="button" class="button psas-tab' + (state.tab === 'syntax' ? ' cur' : '') + '" data-tab="syntax">Syntax search</button>';
 		buf += '<span class="psas-spacer"></span><span class="psas-count"></span>';
 		buf += '<button type="button" class="button psas-reset" title="Clear all filters"><i class="fa fa-undo"></i> Reset All</button>';
-		// Info button: project name and version (moved here from the top bar,
+		// Copies the current tab's search as syntax.
+		buf += '<button type="button" class="button psas-copysx" title="Copy as syntax"><i class="fa fa-clipboard"></i></button>';
+		// Info button: project name, version and credits (moved here from the top bar,
 		// where Showdown kept redrawing it away).
 		buf += '<span class="psas-infowrap"><button type="button" class="button psas-info" title="Showdown Advanced Search ' + esc(VERSION) + '"><i class="fa fa-search"></i></button></span>';
 		buf += '</div>';
@@ -974,12 +982,9 @@
 		buf += '<div class="psas-line psas-nowrap"><label class="psas-lbl">Query</label>';
 		buf += '<span class="psas-sxwrap"><input type="text" class="textbox psas-sx" placeholder="e.g. t:psychic m:&quot;trick room&quot; sort:spa" value="' + esc(state.syntax) + '" autocomplete="off" spellcheck="false" />';
 		buf += '<span class="psas-sxmark"></span></span>';
-		buf += '<button type="button" class="button psas-sxfrom" title="Fill in the Advanced tab\'s filters as syntax"><i class="fa fa-exchange"></i> From Advanced</button>';
-		buf += '<button type="button" class="button psas-sxcopy" title="Copy the query"><i class="fa fa-clipboard"></i></button>';
 		buf += '<span class="psas-infowrap"><button type="button" class="button psas-sxhelp" title="Syntax help"><i class="fa fa-question"></i></button></span>';
 		buf += '</div>';
 		buf += '<div class="psas-sxerrors"></div>';
-		buf += '<div class="psas-sxhint">Press Enter to search. Click a row to add it to the team.</div>';
 		buf += '</div>';
 
 		buf += '<ul class="utilichart psas-results"></ul>';
@@ -1262,6 +1267,25 @@
 			'</table><p>Example: <code>is:canmega t:psychic (m:tailwind or m:"trick room") sort:spa</code></p>';
 	}
 
+	// Trainer avatar 165 (Giovanni) for the info popup.
+	function avatarURL() {
+		try {
+			if (window.Dex && Dex.resolveAvatar) return Dex.resolveAvatar('165');
+		} catch (err) {}
+		return 'https://play.pokemonshowdown.com/sprites/trainers/giovanni.png';
+	}
+
+	function infoHTML() {
+		return '<div class="psas-about">' +
+			'<div class="psas-avatarbox"><img src="' + esc(avatarURL()) + '" alt="" width="80" height="80" /></div>' +
+			'<div class="psas-abouttext"><p><strong>Showdown Advanced Search</strong></p>' +
+			'<p>Version ' + esc(VERSION) + '</p><p>Created by rue.swarm</p>' +
+			'<p><small>Adds an advanced Pok\u00e9mon search to the teambuilder.</small></p></div></div>' +
+			'<span class="psas-links">' +
+			'<a class="psas-link" href="https://github.com/Cxlys" target="_blank" rel="noopener noreferrer" title="GitHub"><i class="fa fa-github"></i></a>' +
+			'<a class="psas-link" href="https://ko-fi.com/" target="_blank" rel="noopener noreferrer" title="Ko-fi"><i class="fa fa-coffee"></i></a></span>';
+	}
+
 	function copyText(text, btn) {
 		function done() {
 			var icon = btn.querySelector('i');
@@ -1371,15 +1395,11 @@
 				hwrap.appendChild(hpop);
 				return;
 			}
-			if (t.closest('.psas-sxfrom')) {
+			if ((el = t.closest('.psas-copysx'))) {
+				// Syntax tab: the text in the box. Advanced tab: its filters as syntax.
 				syncCats();
-				var sxIn = root.querySelector('.psas-sx');
-				state.syntax = state.syntaxRun = sxIn.value = stateToSyntax(state);
-				runSearch();
-				return;
-			}
-			if ((el = t.closest('.psas-sxcopy'))) {
-				copyText(root.querySelector('.psas-sx').value, el);
+				var sxText = state.tab === 'syntax' ? root.querySelector('.psas-sx').value : stateToSyntax(state);
+				copyText(sxText, el);
 				return;
 			}
 			if ((el = t.closest('.psas-info'))) {
@@ -1387,8 +1407,7 @@
 				if (open) { wrap.removeChild(open); return; }
 				var pop = document.createElement('div');
 				pop.className = 'psas-infopop';
-				pop.innerHTML = '<p><strong>Showdown Advanced Search</strong></p><p>Version ' + esc(VERSION) + '</p>' +
-					'<p><small>Adds an advanced Pok\u00e9mon search to the teambuilder.</small></p>';
+				pop.innerHTML = infoHTML();
 				wrap.appendChild(pop);
 				return;
 			}
