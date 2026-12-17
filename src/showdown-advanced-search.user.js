@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Showdown Advanced Search
 // @namespace    https://play.pokemonshowdown.com/
-// @version      0.1.5
+// @version      0.1.6
 // @description  Replaces the Pokemon list in Pokemon Showdown's teambuilder with an advanced search: include/exclude filters, match all/any, base stat limits, multi-stat sorting, categories and tier ranges.
 // @match        https://play.pokemonshowdown.com/*
 // @match        https://*.psim.us/*
@@ -34,7 +34,7 @@
 (function () {
 	'use strict';
 
-	var VERSION = '0.1.5';
+	var VERSION = '0.1.6';
 	var LOG = '[Advanced Search]';
 
 	/*********************************************************
@@ -408,9 +408,10 @@
 		'.psas-groupline{margin-top:8px}',
 		'.psas-dd{position:relative;display:inline-block}',
 		'.psas-dd-btn{max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:middle}',
-		'.psas-line.psas-nowrap{flex-wrap:nowrap}',
+		'.psas-line.psas-nowrap{flex-wrap:nowrap;gap:4px}',
 		'.psas-nowrap .psas-dd{flex:1 1 0;min-width:0}',
-		'.psas-nowrap .psas-dd-btn{width:100%;max-width:none;text-align:left;position:relative;padding-right:14px}',
+		'.psas-nowrap .psas-dd-btn{width:100%;max-width:none;text-align:left;position:relative;padding:1px 12px 1px 4px}',
+		'.psas-nowrap .psas-dd-btn.active{font-weight:normal}',
 		'.psas-nowrap .psas-dd-btn .fa-caret-down{position:absolute;right:4px;top:50%;margin-top:-6px}',
 		'.psas-nowrap .psas-dd-show{flex:0 0 auto}',
 		'.psas-nowrap .psas-dd-show .psas-dd-btn{width:auto}',
@@ -449,7 +450,7 @@
 		'.psas-statrow{display:flex;align-items:center;gap:3px}',
 		'.psas-cols{display:flex;align-items:stretch;gap:8px}',
 		'.psas-main{flex:1;min-width:0}',
-		'.psas-statbox{position:relative;flex:0 0 218px;min-height:70px;border-left:1px solid #BBB;padding-left:8px}',
+		'.psas-statbox{position:relative;flex:0 0 206px;min-height:70px;border-left:1px solid #BBB;padding-left:8px}',
 		'.dark .psas-statbox{border-color:#555}',
 		'.psas-statbox-in{position:absolute;top:0;bottom:0;left:8px;right:0;display:flex;flex-direction:column}',
 		'.psas-statbox-head{flex:none;display:flex;align-items:center;gap:3px;margin:1px 0 3px 0}',
