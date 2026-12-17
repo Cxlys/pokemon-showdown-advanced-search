@@ -433,7 +433,10 @@
 		n: 'name', name: 'name', t: 'type', type: 'type', a: 'ability', ability: 'ability',
 		m: 'move', move: 'move', is: 'is', tier: 'tier', sort: 'sort', group: 'group',
 		egg: 'egg', egggroup: 'egg', color: 'color', colour: 'color', gender: 'gender',
-		region: 'region', item: 'item',
+		// Preferred: required-item and regional-form (the owner). item: also works;
+		// region: is left out on purpose, since it reads like "from Unova".
+		'required-item': 'item', requireditem: 'item', item: 'item',
+		'regional-form': 'region', regionalform: 'region',
 	};
 	// Number keys, with the same operators as stats.
 	var NUM_KEYS = {
@@ -541,7 +544,7 @@
 	function parseTerm(ctx, tok) {
 		var raw = tok.raw;
 		if (tok.unclosed) tok.warn = 'Unclosed quote: it runs to the end of the box.';
-		var m = !tok.quoted || tok.text.charAt(0) !== '"' ? /^([a-z]+)(>=|<=|>|<|=|:)([\s\S]*)$/i.exec(raw) : null;
+		var m = !tok.quoted || tok.text.charAt(0) !== '"' ? /^([a-z]+(?:-[a-z]+)*)(>=|<=|>|<|=|:)([\s\S]*)$/i.exec(raw) : null;
 		if (!m) {
 			if (!id(raw)) return { error: 'Empty term.' };
 			return { node: { t: 'name', v: id(raw) } };
@@ -558,7 +561,7 @@
 			return { node: { t: 'stat', stat: STAT_ALIASES[key], cmp: op, v: +value } };
 		}
 		var k = KEY_ALIASES[key];
-		if (!k) return { error: 'Unknown key "' + m[1] + '".' };
+		if (!k) return { error: 'Unknown key "' + m[1] + '".' + (key === 'region' ? ' Use regional-form:, e.g. regional-form:alola.' : '') };
 		if (k === 'tier') return parseTier(ctx, op, value);
 		if (op !== ':') return { error: 'Use ' + key + ':value.' };
 		var r;
@@ -595,7 +598,7 @@
 			return { node: { t: 'gender', v: GENDERS[id(value)] } };
 		case 'region':
 			var rg = REGIONS[id(value)];
-			if (!rg) return { error: 'Use region:alola, galar, hisui or paldea.' };
+			if (!rg) return { error: 'Use regional-form:alola, galar, hisui or paldea.' };
 			return { node: { t: 'region', v: rg } };
 		case 'sort': return parseSort(value);
 		case 'group':
@@ -1516,8 +1519,8 @@
 			row('<code>is:canmega</code>', 'legendary, mythical, mega, canmega, nfe, lc, paradox, gmax, requireditem, regional, ultrabeast, restricted, sublegendary') +
 			row('<code>egg:dragon</code>, <code>color:red</code>', 'egg group, colour') +
 			row('<code>gender:genderless</code>', 'male, female, genderless, mixed') +
-			row('<code>region:alola</code>', 'regional form: alola, galar, hisui, paldea') +
-			row('<code>item:"griseous core"</code>', 'needs this held item') +
+			row('<code>regional-form:alola</code>', 'regional form: alola, galar, hisui, paldea') +
+			row('<code>required-item:"griseous core"</code>', 'needs this held item') +
 			row('<code>gen:8</code>, <code>dex<=151</code>', 'generation, National Dex number') +
 			row('<code>weight>=100</code>, <code>height<1</code>', 'weight in kg, height in m') +
 			row('<code>tier:ou</code>, <code>tier>=uu</code>', 'exact tier, or UU and better (<code>tier<=ru</code>: RU and lower)') +
