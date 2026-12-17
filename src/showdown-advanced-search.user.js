@@ -732,7 +732,8 @@
 			'<button type="button" class="button psas-mode"></button>' +
 			'<button type="button" class="button psas-clear" title="Clear this filter">Clear</button></div>' +
 			'<div class="psas-pop-list"></div>' +
-			'<div class="psas-pop-hint">Left-click: include \u2713. Right-click: exclude \u2717. Click again to clear.</div>';
+			'<div class="psas-pop-hint">' + (key === 'show' ? 'Left-click: show only these \u2713.' : 'Left-click: include \u2713.') +
+			' Right-click: exclude \u2717. Click again to clear.</div>';
 		dd.appendChild(pop);
 		view.openDD = dd;
 		// Keep the popup inside the results pane (it scrolls sideways otherwise).
