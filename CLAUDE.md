@@ -124,8 +124,10 @@ Filter UI (visual builder now; a Scryfall-style typed syntax is a maybe-later):
   `BattleSearchIndex`). Nothing is fetched per search; the format list
   (`BattleFormats`) comes over the websocket. So we read the globals, no
   request interception. Details: `research/showdown-data-loading.md`.
-- Find which DOM container and client code drive the teambuilder search, and
-  how best to hook into or replace them.
+- RESOLVED: the live site uses the old client (`TeambuilderRoom.updateChart`,
+  results in `.teambuilder-results`). The plugin patches `updateChart` for
+  the Pokemon chart only; other charts (moves, items, abilities) are
+  untouched.
 
 ## Open decisions
 - **Extension type:** DECIDED (the owner, Dec 2026): Tampermonkey userscript, with
@@ -134,12 +136,16 @@ Filter UI (visual builder now; a Scryfall-style typed syntax is a maybe-later):
 - **Query syntax / UI:** DECIDED: visual filter builder now ("Advanced
   search" tab); Scryfall-style "Syntax search" tab later, placeholder for now.
 - **Feature list beyond the examples:** not yet defined.
-- **Repo / version control:** none set up yet.
+- **Repo / version control:** git, local only (no remote). `main` holds
+  docs. Feature work goes on `feature/<name>` branches, merged to `main` once
+  the owner confirms the feature works, then a new branch for the next feature.
+  the owner's rule: each thread creates a branch per feature, finishes it, closes
+  it. Only one thread works on a feature branch at a time (shared folder).
 
 ## Current state
-- Spec agreed (17 Dec 2026). The build starts in a separate thread, which
-  owns `src/`. The planning thread only maintains docs and `research/`.
-  Research notes live in `research/`.
+- v0.1.0 userscript in `src/` on branch `feature/advanced-search-v1`.
+  Install steps in `src/README.md`.
+- Research notes live in `research/`.
 
 ## Working rules
 - All work and file changes happen in this folder:
