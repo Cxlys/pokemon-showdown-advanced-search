@@ -740,6 +740,7 @@
 		'.psas-nowrap .psas-dd-btn .fa-caret-down{position:absolute;right:4px;top:50%;margin-top:-6px}',
 		'.psas-nowrap .psas-dd-show{flex:0 0 auto}',
 		'.psas-nowrap .psas-dd-show .psas-dd-btn{width:auto}',
+		'.psas-showmode{padding-right:3px}',
 		'.psas-nowrap .psas-chips{flex:1 1 auto;min-width:0;flex-wrap:nowrap;overflow:hidden}',
 		'.psas-chips .button{flex:none;padding:1px 4px}',
 		'.psas-dd-btn.active{border-color:#4A7BB5;color:#1D4F8A;font-weight:bold}',
@@ -857,7 +858,7 @@
 		// so keep the text short; the hover title has the full list.
 		// Show: the button is just the match mode, "=" for ALL, "+" for ANY
 		// (the owner, 17 Dec 2026); the chips beside it list the choices.
-		if (key === 'show') return g.mode === 'any' ? '<i class="fa fa-plus"></i>' : '=';
+		if (key === 'show') return g.mode === 'any' ? '<span class="psas-showmode"><i class="fa fa-plus"></i></span>' : '<span class="psas-showmode">=</span>';
 		if (!total) return esc(title);
 		if (key === 'types') {
 			// 3+ types that must ALL match is impossible (a Pokemon has at most 2),
