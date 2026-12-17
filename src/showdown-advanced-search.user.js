@@ -1267,12 +1267,12 @@
 			'</table><p>Example: <code>is:canmega t:psychic (m:tailwind or m:"trick room") sort:spa</code></p>';
 	}
 
-	// Trainer avatar 165 (Giovanni) for the info popup.
+	// Trainer avatar 120 (Super Nerd) for the info popup.
 	function avatarURL() {
 		try {
-			if (window.Dex && Dex.resolveAvatar) return Dex.resolveAvatar('165');
+			if (window.Dex && Dex.resolveAvatar) return Dex.resolveAvatar('120');
 		} catch (err) {}
-		return 'https://play.pokemonshowdown.com/sprites/trainers/giovanni.png';
+		return 'https://play.pokemonshowdown.com/sprites/trainers/supernerd.png';
 	}
 
 	function infoHTML() {
