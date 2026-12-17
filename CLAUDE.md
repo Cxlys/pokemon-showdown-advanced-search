@@ -83,24 +83,27 @@ Filter UI (visual builder now; a Scryfall-style typed syntax is a maybe-later):
   to + (Name has none).
 - Column header sort row above the results (v0.1.2): Name, Types,
   Abilities, HP, Atk, Def, SpA, SpD, Spe, BST. Click once to sort (stats
-  highest first), again to reverse, a third time for off. It takes priority
-  over the base stat row arrows.
+  highest first), again to reverse, a third time for off.
 - Two tabs/headers at the top of the search panel: "Advanced search" (the
   visual filter builder, built now) and "Syntax search" (Scryfall-style typed
-  query). Syntax tab is a placeholder only for now; implement it later on
-  the same shared filter engine. (Confirmed by the owner, 17 Dec 2026.)
-- Stat filters (confirmed by the owner, 17 Dec 2026): greater-than and less-than
-  limits on stats, e.g. Spe >= 100.
+  query), both on the same shared filter engine. (Confirmed by the owner,
+  17 Dec 2026.) Syntax search built in v0.2.1. v0.4.0 added keys: egg:,
+  color:/colour:, gender:, regional-form: (short form:; region: is
+  deliberately NOT accepted), required-item: (short item:), weight/wt,
+  height/ht, gen, dex/num, and is:ultrabeast / is:restricted /
+  is:sublegendary. Full syntax in `docs/syntax-search-spec.md`.
+- Stat filters (confirmed by the owner, 17 Dec 2026): min/max limits on
+  stats, e.g. Spe >= 100 (range sliders since v0.3.0, see below).
 - Tier range filter, e.g. "UU or higher" (part of the owner's original spec).
   As of v0.1.2 it no longer offers NFE / LC / LC Uber (those are covered by
   the category toggles).
-- Base stats section (confirmed): its own section, not a dropdown. One row
-  per condition: stat (HP, Atk, Def, SpA, SpD, Spe, BST) + comparator
-  (< / = / >, or >= / <=) + number box. One filter per line; multiple
-  lines allowed. Layout (v0.1.3): a compact box on the right of the panel
-  with a "Base stats" header and a small + button to add a line; the box
-  scrolls instead of growing. Since v0.1.7 the header stays fixed and only
-  the rows scroll.
+- Base stats box (confirmed; layout as of v0.3.0): compact box on the right
+  of the panel with a fixed "Base stats" header. Each stat (HP, Atk, Def,
+  SpA, SpD, Spe, BST) has a two-handle range slider (stats 0-255; BST runs
+  from the format's min to max). Search runs on release. Tap a number to
+  type it. Per-stat reset; an eraser icon in the header resets the whole
+  box. Compact 20px rows on phones. (Replaced the v0.1.x add-a-row
+  comparator filters.)
 - Category filter ("Show", confirmed): Legendary, Mythical, Mega, Can Mega
   Evolve, NFE (middle stage), Little Cup (first stage that can evolve),
   Paradox. As of v0.1.3 it is a dropdown like the others: left-click = must
@@ -110,13 +113,11 @@ Filter UI (visual builder now; a Scryfall-style typed syntax is a maybe-later):
   shows "=" for ALL and a plus icon for ANY, with hover text explaining the
   mode. Dropdown hint says "show only these". Crossed categories always
   hide. Chips use full category names, with a "+N" button for overflow.
-- Sort control on each stat row (confirmed): cycles off -> up arrow (highest
-  first) -> down arrow (lowest first). A stat can be sorted with no filter
-  value (e.g. Spe >= 100 sorted by Spe, or just sort by SpA). Several sorted
-  rows use a combined score: each stat normalised to the same scale,
-  "highest" stats added, "lowest" stats subtracted.
-- One shared filter engine behind both tabs, so the syntax search is layered
-  on later without rewriting the search.
+  v0.4.0 added Show flags Gigantamax, Required item, Regional form. Since
+  v0.5.1 the Show dropdown hint points to Settings.
+- Sorting: per-stat sort buttons were removed in v0.3.0; the column header
+  sort row above the results is the way to sort.
+- One shared filter engine behind both tabs.
 - Clicking a result adds that Pokemon to the team (confirmed 17 Dec 2026).
 - The add slot at the top of the team (next to the team's other Pokemon)
   opens the same list with the same advanced search.
@@ -131,6 +132,11 @@ Filter UI (visual builder now; a Scryfall-style typed syntax is a maybe-later):
   and the version from the `VERSION` constant; clicking it again or
   anywhere else closes it. (A top bar button was tried in v0.1.8 and
   dropped: Showdown redraws the user bar and removes it.)
+- Settings (v0.5.0): collapsed section in the info popup. Hide built-in
+  Show flags, and add custom flags (name + syntax query) usable as
+  is:<name>. Stored in localStorage key `psas-settings`. (v0.5.1 removed a
+  Ko-fi link.)
+- Phone support (v0.2.2): speed and layout fixes for phones.
 - Match count showing how many Pokemon match.
 - Later, with the syntax tab: "export to syntax" turns the current filters
   into a syntax string, so a search can be saved and reused by pasting it.
@@ -170,23 +176,22 @@ Filter UI (visual builder now; a Scryfall-style typed syntax is a maybe-later):
 - **Query syntax / UI:** DECIDED: visual filter builder now ("Advanced
   search" tab); Scryfall-style "Syntax search" tab later, placeholder for now.
 - **Feature list beyond the examples:** not yet defined.
-- **Repo / version control:** git, local only (no remote). `main` holds
-  docs. Feature work goes on `feature/<name>` branches, merged to `main` once
+- **Repo / version control:** git, local plus a GitHub remote. `main` is
+  the main branch. Feature work goes on `feature/<name>` branches, merged to `main` once
   the owner confirms the feature works, then a new branch for the next feature.
   The owner's rule: each thread creates a branch per feature, finishes it, closes
   it. Only one thread works on a feature branch at a time (shared folder).
 
 ## Current state
-- `main` (9146ea7) holds v0.2.1 of the userscript in `src/`.
-  Install steps in `src/README.md`.
-- v0.2.1 syntax search (the "Syntax search" tab) is merged to `main` and
-  its feature branch is deleted. Next release target: the GitHub release
-  v1.0.1.
+- `main` (fb13b3c) holds v0.5.1 of the userscript in `src/`; `main` is the
+  only branch, locally and on GitHub. Install steps in `src/README.md`.
+- Merged so far: v0.2.1 syntax search, v0.2.2 phone speed/layout, v0.3.0
+  base stat range sliders, v0.4.0 new syntax keys and Show flags, v0.5.0
+  Settings and custom flags, v0.5.1 small cleanups.
 - Syntax spec: `docs/syntax-search-spec.md` (the owner's decisions in
   section 9). `docs/` is gitignored and out of git history, so the spec
   lives on disk only.
-- Version plan (the owner): syntax search = v0.2.1; the first GitHub
-  release will be v1.0.1.
+- Version plan (the owner): the first GitHub release will be v1.0.1.
 - Research notes live in `research/` (local only, ignored by git).
 
 ## Working rules
