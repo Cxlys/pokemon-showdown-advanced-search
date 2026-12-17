@@ -135,7 +135,10 @@ Filter UI (visual builder now; a Scryfall-style typed syntax is a maybe-later):
 - Settings (v0.5.0): collapsed section in the info popup. Hide built-in
   Show flags, and add custom flags (name + syntax query) usable as
   is:<name>. Stored in localStorage key `psas-settings`. (v0.5.1 removed a
-  Ko-fi link.)
+  Ko-fi link.) v0.5.2: click a custom flag's query to copy it (shows
+  "Copied ✓"); adding a flag with the same name as an existing custom flag
+  warns first, then Add/Enter again replaces it. Built-in names stay
+  blocked.
 - Phone support (v0.2.2): speed and layout fixes for phones.
 - Match count showing how many Pokemon match.
 - Later, with the syntax tab: "export to syntax" turns the current filters
@@ -183,11 +186,12 @@ Filter UI (visual builder now; a Scryfall-style typed syntax is a maybe-later):
   it. Only one thread works on a feature branch at a time (shared folder).
 
 ## Current state
-- `main` (fb13b3c) holds v0.5.1 of the userscript in `src/`; `main` is the
+- `main` (96966d0) holds v0.5.2 of the userscript in `src/`; `main` is the
   only branch, locally and on GitHub. Install steps in `src/README.md`.
 - Merged so far: v0.2.1 syntax search, v0.2.2 phone speed/layout, v0.3.0
   base stat range sliders, v0.4.0 new syntax keys and Show flags, v0.5.0
-  Settings and custom flags, v0.5.1 small cleanups.
+  Settings and custom flags, v0.5.1 small cleanups, v0.5.2 copy and
+  replace for custom flags.
 - Syntax spec: `docs/syntax-search-spec.md` (the owner's decisions in
   section 9). `docs/` is gitignored and out of git history, so the spec
   lives on disk only.
