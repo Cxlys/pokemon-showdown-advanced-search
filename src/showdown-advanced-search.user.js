@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         Showdown Advanced Search
 // @namespace    https://play.pokemonshowdown.com/
-// @version      0.1.9
-// @description  Replaces the Pokemon list in Pokemon Showdown's teambuilder with an advanced search: include/exclude filters, match all/any, base stat limits, multi-stat sorting, categories and tier ranges.
+// @version      0.2.1
+// @description  Replaces the Pokemon list in Pokemon Showdown's teambuilder with an advanced search: include/exclude filters, match all/any, base stat limits, multi-stat sorting, categories, tier ranges and a typed syntax search.
 // @match        https://play.pokemonshowdown.com/*
 // @match        https://*.psim.us/*
 // @grant        none
@@ -26,15 +26,15 @@
  * Layout of this file:
  *   1. Constants and filter state
  *   2. Context: the legal list and lookup tables for one format
- *   3. Filter engine (pure: context + query -> rows). The future "Syntax search"
- *      tab will parse text into the same query object and reuse this engine.
+ *   3. Filter engine (pure: context + query -> rows), and 3b. the Syntax
+ *      search parser, which feeds the same engine.
  *   4. UI: panel HTML, events, results rendering
  *   5. Hooks into Showdown's teambuilder
  */
 (function () {
 	'use strict';
 
-	var VERSION = '0.1.9';
+	var VERSION = '0.2.1';
 	var LOG = '[Advanced Search]';
 
 	/*********************************************************
@@ -86,6 +86,8 @@
 			tierBest: '',
 			tierWorst: '',
 			group: true,
+			syntax: '',                             // text in the Syntax box
+			syntaxRun: '',                          // text last searched (Enter)
 		};
 	}
 	// Filters persist while the page is open (e.g. while adding several team
@@ -329,7 +331,7 @@
 				continue;
 			}
 			var sp = ctx.species[row[1]];
-			if (matches(ctx, q, sp)) {
+			if (q.pred ? q.pred(sp) : matches(ctx, q, sp)) {
 				cur.ids.push(sp.id);
 				matched.push(sp.id);
 			}
@@ -363,6 +365,7 @@
 		function colCompare(a, b) {
 			var sa = ctx.species[a], sb = ctx.species[b];
 			if (col.col === 'name') return (sa.name < sb.name ? -1 : sa.name > sb.name ? 1 : 0) * col.dir;
+			if (col.col === 'tier') return (tierRank(ctx.tierOf[a]) - tierRank(ctx.tierOf[b])) * col.dir;
 			if (col.col === 'type' || col.col === 'ability') {
 				var ka = col.col === 'type' ? sa.types.join('/') : (sa.abilities[0] || '');
 				var kb = col.col === 'type' ? sb.types.join('/') : (sb.abilities[0] || '');
@@ -395,6 +398,318 @@
 	}
 
 	/*********************************************************
+	 * 3b. Syntax search: text query -> predicate + sort
+	 * Follows the syntax search spec (reviewed by the owner, 17 Dec 2026).
+	 *********************************************************/
+
+	var STAT_ALIASES = {
+		hp: 'hp', atk: 'atk', attack: 'atk', def: 'def', defense: 'def', defence: 'def',
+		spa: 'spa', spatk: 'spa', spattack: 'spa', spd: 'spd', spdef: 'spd', spdefense: 'spd',
+		spe: 'spe', speed: 'spe', bst: 'bst', total: 'bst',
+	};
+	var KEY_ALIASES = {
+		n: 'name', name: 'name', t: 'type', type: 'type', a: 'ability', ability: 'ability',
+		m: 'move', move: 'move', is: 'is', tier: 'tier', sort: 'sort', group: 'group',
+	};
+	var SORT_COLS = { name: 1, tier: 1, type: 1, ability: 1 };
+
+	// Splits the text into tokens: '(' ')' 'or' 'and' 'not' '-(' and terms.
+	// Each token keeps its start/end so errors can be underlined.
+	function tokenize(text) {
+		var toks = [], i = 0, n = text.length;
+		while (i < n) {
+			var c = text.charAt(i);
+			if (/\s/.test(c)) { i++; continue; }
+			if (c === '(' || c === ')' || c === '|') {
+				toks.push({ kind: c === '|' ? 'or' : c, start: i, end: i + 1 });
+				i++;
+				continue;
+			}
+			if (c === '-' && text.charAt(i + 1) === '(') {
+				toks.push({ kind: 'not', start: i, end: i + 1 });
+				i++;
+				continue;
+			}
+			var start = i, raw = '', quoted = false, unclosed = false;
+			while (i < n) {
+				var ch = text.charAt(i);
+				if (ch === '"') {
+					quoted = true;
+					var close = text.indexOf('"', i + 1);
+					if (close < 0) { raw += text.slice(i + 1); i = n; unclosed = true; break; }
+					raw += text.slice(i + 1, close);
+					i = close + 1;
+					continue;
+				}
+				if (/\s/.test(ch) || ch === '(' || ch === ')') break;
+				raw += ch;
+				i++;
+			}
+			var word = raw.toLowerCase();
+			if (!quoted && (word === 'or' || word === 'and' || word === 'not')) {
+				toks.push({ kind: word, start: start, end: i });
+			} else {
+				toks.push({ kind: 'term', text: text.slice(start, i), raw: raw, quoted: quoted, unclosed: unclosed, start: start, end: i });
+			}
+		}
+		return toks;
+	}
+
+	// Finds a value in a list of names: exact id first, then a unique prefix.
+	function resolveName(value, exactList, prefixList, what) {
+		var v = id(value);
+		if (!v) return { error: 'Missing ' + what + '.' };
+		for (var i = 0; i < exactList.length; i++) if (id(exactList[i]) === v) return { name: exactList[i] };
+		var hits = [];
+		for (var j = 0; j < prefixList.length; j++) if (id(prefixList[j]).indexOf(v) === 0) hits.push(prefixList[j]);
+		if (hits.length === 1) return { name: hits[0] };
+		if (!hits.length) return { error: 'Unknown ' + what + ' "' + value + '".' };
+		return { error: '"' + value + '" could be ' + hits.slice(0, 5).join(', ') + (hits.length > 5 ? ', ...' : '.') };
+	}
+
+	function allNames(table, fallback) {
+		var out = [];
+		if (table) for (var k in table) if (table[k] && table[k].name) out.push(table[k].name);
+		return out.length ? out : fallback;
+	}
+
+	// Turns one term into a node, or { error }.
+	function parseTerm(ctx, tok) {
+		var raw = tok.raw;
+		if (tok.unclosed) tok.warn = 'Unclosed quote: it runs to the end of the box.';
+		var m = !tok.quoted || tok.text.charAt(0) !== '"' ? /^([a-z]+)(>=|<=|>|<|=|:)([\s\S]*)$/i.exec(raw) : null;
+		if (!m) {
+			if (!id(raw)) return { error: 'Empty term.' };
+			return { node: { t: 'name', v: id(raw) } };
+		}
+		var key = m[1].toLowerCase(), op = m[2], value = m[3];
+		if (STAT_ALIASES[key]) {
+			if (op === ':') op = '=';
+			if (!/^\d+$/.test(value)) return { error: 'Use a whole number, e.g. ' + key + '>=100.' };
+			return { node: { t: 'stat', stat: STAT_ALIASES[key], cmp: op, v: +value } };
+		}
+		var k = KEY_ALIASES[key];
+		if (!k) return { error: 'Unknown key "' + m[1] + '".' };
+		if (k === 'tier') return parseTier(ctx, op, value);
+		if (op !== ':') return { error: 'Use ' + key + ':value.' };
+		var r;
+		switch (k) {
+		case 'name':
+			if (!id(value)) return { error: 'Missing name.' };
+			return { node: { t: 'name', v: id(value) } };
+		case 'type':
+			var typeNames = window.BattleTypeChart ? Object.keys(window.BattleTypeChart).map(function (x) {
+				return x.charAt(0).toUpperCase() + x.slice(1);
+			}) : ctx.types;
+			r = resolveName(value, typeNames, ctx.types.length ? ctx.types : typeNames, 'type');
+			return r.error ? r : { node: { t: 'type', v: r.name } };
+		case 'ability':
+			r = resolveName(value, allNames(window.BattleAbilities, ctx.abilities), ctx.abilities, 'ability');
+			return r.error ? r : { node: { t: 'ability', v: r.name } };
+		case 'move':
+			r = resolveName(value, allNames(window.BattleMovedex, getMoveList(ctx)), getMoveList(ctx), 'move');
+			return r.error ? r : { node: { t: 'move', v: r.name } };
+		case 'is':
+			r = resolveName(value, CATEGORIES.map(function (c) { return c[0]; }), CATEGORIES.map(function (c) { return c[0]; }), 'is: value');
+			return r.error ? r : { node: { t: 'is', v: r.name } };
+		case 'sort': return parseSort(value);
+		case 'group':
+			var g = id(value);
+			if (g === 'tier' || g === 'tiers') return { meta: { group: true } };
+			if (g === 'none' || g === 'off') return { meta: { group: false } };
+			return { error: 'Use group:tier or group:none.' };
+		}
+		return { error: 'Unknown key "' + m[1] + '".' };
+	}
+
+	function tierNames(ctx) {
+		var seen = {}, out = [];
+		var all = ctx.tiers.concat(Object.keys(TIER_RANK));
+		for (var i = 0; i < all.length; i++) if (!seen[id(all[i])]) { seen[id(all[i])] = 1; out.push(all[i]); }
+		return out;
+	}
+
+	function parseTier(ctx, op, value) {
+		var names = tierNames(ctx);
+		var v = id(value), hit = null;
+		for (var i = 0; i < names.length; i++) if (id(names[i]) === v) hit = names[i];
+		if (!hit) return { error: 'Unknown tier "' + value + '".' };
+		if (op === ':' || op === '=') return { node: { t: 'tier', v: hit } };
+		if (!(hit in TIER_RANK) || EVO_TIERS[hit]) return { error: 'Tier ' + hit + ' can only be matched exactly (tier:' + v + ').' };
+		return { node: { t: 'tierrange', cmp: op, v: hit } };
+	}
+
+	function parseSort(value) {
+		var parts = value.split(','), out = [];
+		for (var i = 0; i < parts.length; i++) {
+			var p = parts[i].trim(), dir = 1;
+			if (p.charAt(0) === '-') { dir = -1; p = p.slice(1); }
+			var k = id(p);
+			if (STAT_ALIASES[k]) out.push({ col: STAT_ALIASES[k], dir: dir });
+			else if (SORT_COLS[k] && i === 0) out.push({ col: k, dir: dir });
+			else if (SORT_COLS[k]) return { error: k + ' can only come first in sort:.' };
+			else return { error: 'Can\'t sort by "' + parts[i] + '".' };
+		}
+		if (!out.length) return { error: 'Missing sort column.' };
+		return { meta: { sort: out } };
+	}
+
+	/**
+	 * Parses a syntax query. Returns { node, sort, group, errors: [{start, end, msg}] }.
+	 * Bad terms are left out and the rest still runs (owner's decision).
+	 * Precedence: NOT, then AND (space), then OR.
+	 */
+	function parseSyntax(ctx, text) {
+		var toks = tokenize(text || ''), pos = 0;
+		var out = { node: null, sort: null, group: null, errors: [] };
+		function err(tok, msg) { out.errors.push({ start: tok.start, end: tok.end, msg: msg }); }
+		function peek() { return toks[pos]; }
+		function parseOr(depth) {
+			var kids = [parseAnd(depth)];
+			while (peek() && peek().kind === 'or') {
+				pos++;
+				kids.push(parseAnd(depth));
+			}
+			kids = kids.filter(Boolean);
+			return !kids.length ? null : kids.length === 1 ? kids[0] : { t: 'or', kids: kids };
+		}
+		function parseAnd(depth) {
+			var kids = [];
+			while (peek()) {
+				var tok = peek();
+				if (tok.kind === 'or') break;
+				if (tok.kind === ')') {
+					if (depth > 0) break;
+					err(tok, 'This bracket has no opening bracket.');
+					pos++;
+					continue;
+				}
+				if (tok.kind === 'and') { pos++; continue; }
+				kids.push(parseUnary(depth));
+			}
+			kids = kids.filter(Boolean);
+			return !kids.length ? null : kids.length === 1 ? kids[0] : { t: 'and', kids: kids };
+		}
+		function parseUnary(depth) {
+			var tok = toks[pos++];
+			if (tok.kind === 'not') {
+				if (!peek() || peek().kind === 'or' || peek().kind === ')') { err(tok, 'Nothing to negate.'); return null; }
+				var inner = parseUnary(depth);
+				return inner ? { t: 'not', kid: inner } : null;
+			}
+			if (tok.kind === '(') {
+				var node = parseOr(depth + 1);
+				if (peek() && peek().kind === ')') pos++;
+				else err(tok, 'This bracket is never closed.');
+				return node;
+			}
+			// a term, maybe with a leading '-'
+			var neg = false, t = tok;
+			if (t.raw.charAt(0) === '-' && t.text.charAt(0) === '-' && t.raw.length > 1) {
+				neg = true;
+				t = { raw: t.raw.slice(1), text: t.text.slice(1), quoted: t.quoted, unclosed: t.unclosed };
+			}
+			var r = parseTerm(ctx, t);
+			if (t.warn) err(tok, t.warn);
+			if (r.error) { err(tok, r.error); return null; }
+			if (r.meta) {
+				if (neg) { err(tok, 'sort: and group: can\'t be negated.'); return null; }
+				if (r.meta.sort) {
+					if (out.sort) { err(tok, 'Only one sort: term counts.'); return null; }
+					out.sort = r.meta.sort;
+				}
+				if ('group' in r.meta) out.group = r.meta.group;
+				return null;
+			}
+			return neg ? { t: 'not', kid: r.node } : r.node;
+		}
+		out.node = parseOr(0);
+		return out;
+	}
+
+	function evalNode(ctx, node, sp) {
+		switch (node.t) {
+		case 'and':
+			for (var i = 0; i < node.kids.length; i++) if (!evalNode(ctx, node.kids[i], sp)) return false;
+			return true;
+		case 'or':
+			for (var j = 0; j < node.kids.length; j++) if (evalNode(ctx, node.kids[j], sp)) return true;
+			return false;
+		case 'not':
+			// -is:canmega also hides the Mega formes, like the Show button.
+			if (node.kid.t === 'is' && node.kid.v === 'canmega' && sp.isMega) return false;
+			return !evalNode(ctx, node.kid, sp);
+		case 'name': return id(sp.name).indexOf(node.v) >= 0;
+		case 'type': return sp.types.indexOf(node.v) >= 0;
+		case 'ability':
+			for (var slot in sp.abilities) if (sp.abilities[slot] === node.v) return true;
+			return false;
+		case 'move': return canLearn(ctx, sp.id, node.v);
+		case 'is': return categoryFlag(ctx, sp, node.v);
+		case 'stat': return compare(statValue(ctx, sp, node.stat), node.cmp, node.v);
+		case 'tier': return id(normTier(ctx.tierOf[sp.id])) === id(node.v);
+		case 'tierrange':
+			// Same as the tier range: NFE and Little Cup tiers aren't ranged.
+			if (EVO_TIERS[normTier(ctx.tierOf[sp.id])]) return true;
+			// Better tiers have lower ranks, so tier>=uu means rank <= rank(UU).
+			return compare(-tierRank(ctx.tierOf[sp.id]), node.cmp, -TIER_RANK[node.v]);
+		}
+		return true;
+	}
+
+	// Builds the query object runQuery takes from a parsed syntax query.
+	function syntaxQuery(ctx, parsed, groupDefault) {
+		var q = { stats: [], colSort: null, group: parsed.group === null ? groupDefault : parsed.group };
+		var node = parsed.node;
+		q.pred = node ? function (sp) { return evalNode(ctx, node, sp); } : function () { return true; };
+		var sort = parsed.sort || [];
+		for (var i = 0; i < sort.length; i++) {
+			if (i === 0 && SORT_COLS[sort[i].col]) q.colSort = { col: sort[i].col, dir: sort[i].dir };
+			else q.stats.push({ stat: sort[i].col, cmp: '>=', value: '', sort: sort[i].dir });
+		}
+		return q;
+	}
+
+	// Writes the Advanced tab's filters as a syntax query (canonical order:
+	// name, types, abilities, moves, is:, tier, stats, sort, group).
+	function quoteVal(v) {
+		v = ('' + v).toLowerCase();
+		return /^[a-z0-9.'-]+$/.test(v) && v.charAt(0) !== '-' ? v : '"' + v.replace(/"/g, '') + '"';
+	}
+	function stateToSyntax(st) {
+		var parts = [];
+		if (id(st.name)) {
+			var nm = st.name.trim();
+			parts.push(/^[a-z0-9]+$/i.test(nm) && !/^(or|and|not)$/i.test(nm) ? nm.toLowerCase() : 'n:' + quoteVal(nm));
+		}
+		function group(g, key) {
+			var inc = keysWith(g.items, 1), exc = keysWith(g.items, -1);
+			var terms = inc.map(function (v) { return key + ':' + quoteVal(v); });
+			if (g.mode === 'any' && terms.length > 1) parts.push('(' + terms.join(' or ') + ')');
+			else parts.push.apply(parts, terms);
+			for (var i = 0; i < exc.length; i++) parts.push('-' + key + ':' + quoteVal(exc[i]));
+		}
+		group(st.types, 't');
+		group(st.abilities, 'a');
+		group(st.moves, 'm');
+		var cats = {};
+		for (var c in (st.cats || {})) cats[c] = st.cats[c];
+		group({ mode: st.catMode || 'all', items: cats }, 'is');
+		if (st.tierWorst) parts.push('tier>=' + id(st.tierWorst));
+		if (st.tierBest) parts.push('tier<=' + id(st.tierBest));
+		var sorts = [];
+		if (st.colSort) sorts.push((st.colSort.dir === -1 ? '-' : '') + st.colSort.col);
+		for (var i = 0; i < st.stats.length; i++) {
+			var r = st.stats[i];
+			if (r.value !== '' && r.value !== null && !isNaN(+r.value)) parts.push(r.stat + r.cmp + (+r.value));
+			if (r.sort && !(st.colSort && st.colSort.col === r.stat)) sorts.push((r.sort === -1 ? '-' : '') + r.stat);
+		}
+		if (sorts.length) parts.push('sort:' + sorts.join(','));
+		if (!st.group) parts.push('group:none');
+		return parts.join(' ');
+	}
+
+	/*********************************************************
 	 * 4. UI
 	 *********************************************************/
 
@@ -407,6 +722,8 @@
 		'.dark .psas-tabs .psas-tab.cur{background:#555}',
 		'.psas-spacer{flex:1}',
 		'.psas-count{font-weight:bold;margin-right:6px}',
+		'.psas-tabs .button,.psas-count{white-space:nowrap}',
+		'.psas-count.ignored{font-size:8pt;margin-right:2px}',
 		'.psas-line{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:3px 0}',
 		'.psas-line > label.psas-lbl{font-weight:bold;min-width:62px}',
 		'.psas-name{flex:1;min-width:0;width:auto}',
@@ -474,7 +791,19 @@
 		'.psas-val{width:46px}',
 		'.psas-sort.on{border-color:#4A7BB5;color:#1D4F8A}',
 		'.dark .psas-sort.on{color:#9CC1EE}',
-		'.psas-syntax{padding:6px 8px;color:#666}',
+		'.psas-sxwrap{position:relative;flex:1;min-width:0;display:flex}',
+		'.psas-sx{flex:1;min-width:0;width:auto}',
+		'.psas-sxmark{position:absolute;top:0;bottom:0;left:0;right:0;z-index:2;pointer-events:none;overflow:hidden;display:flex;align-items:center;white-space:pre;color:transparent;box-sizing:border-box}',
+		'.psas-sxmark u{text-decoration:underline wavy #D33;text-decoration-skip-ink:none}',
+		'.psas-sxerrors{margin:2px 0 0 0;color:#B33;font-size:8pt}',
+		'.dark .psas-sxerrors{color:#F88}',
+		'.psas-sxerrors div{margin:1px 0}',
+		'.psas-sxerrors code{background:rgba(127,127,127,.15);padding:0 3px;border-radius:2px}',
+		'.psas-sxhint{color:#777;font-size:8pt;margin-top:3px}',
+		'.psas-helppop{white-space:normal;width:330px;text-align:left}',
+		'.psas-helppop table{border-collapse:collapse;margin:3px 0}',
+		'.psas-helppop td{padding:1px 6px 1px 0;vertical-align:top}',
+		'.psas-helppop td code{white-space:nowrap}',
 		'.psas-empty{padding:10px 12px;color:#777}',
 	].join('\n');
 
@@ -642,8 +971,16 @@
 		buf += '</div>';
 
 		buf += '<div class="psas-panel psas-syntax"' + (state.tab !== 'syntax' ? ' style="display:none"' : '') + '>';
-		buf += 'Syntax search (typed queries, and exporting the current filters as text) is coming in a later version. ';
-		buf += 'Use the Advanced search tab for now.</div>';
+		buf += '<div class="psas-line psas-nowrap"><label class="psas-lbl">Query</label>';
+		buf += '<span class="psas-sxwrap"><input type="text" class="textbox psas-sx" placeholder="e.g. t:psychic m:&quot;trick room&quot; sort:spa" value="' + esc(state.syntax) + '" autocomplete="off" spellcheck="false" />';
+		buf += '<span class="psas-sxmark"></span></span>';
+		buf += '<button type="button" class="button psas-sxfrom" title="Fill in the Advanced tab\'s filters as syntax"><i class="fa fa-exchange"></i> From Advanced</button>';
+		buf += '<button type="button" class="button psas-sxcopy" title="Copy the query"><i class="fa fa-clipboard"></i></button>';
+		buf += '<span class="psas-infowrap"><button type="button" class="button psas-sxhelp" title="Syntax help"><i class="fa fa-question"></i></button></span>';
+		buf += '</div>';
+		buf += '<div class="psas-sxerrors"></div>';
+		buf += '<div class="psas-sxhint">Press Enter to search. Click a row to add it to the team.</div>';
+		buf += '</div>';
 
 		buf += '<ul class="utilichart psas-results"></ul>';
 		buf += '</div>';
@@ -847,7 +1184,15 @@
 		if (!view) return;
 		var t0 = performance.now();
 		syncCats();
-		var res = runQuery(view.ctx, state);
+		var q = state, ignored = 0;
+		if (state.tab === 'syntax') {
+			var parsed = parseSyntax(view.ctx, state.syntaxRun);
+			view.sxParsed = parsed;
+			q = syntaxQuery(view.ctx, parsed, state.group);
+			if (state.colSort) q.colSort = state.colSort;
+			ignored = parsed.errors.length;
+		}
+		var res = runQuery(view.ctx, q);
 		view.rows = res.rows;
 		view.rendered = 0;
 		view.firstPokemon = -1;
@@ -858,8 +1203,85 @@
 		// keep rendering until the visible area is filled
 		while (view.rendered < view.rows.length && view.el.scrollHeight <= view.el.clientHeight + 200) renderMore();
 		var total = Object.keys(view.ctx.legal).length;
-		view.root.querySelector('.psas-count').textContent = res.count + ' of ' + total + ' Pok\u00e9mon';
+		var countEl = view.root.querySelector('.psas-count');
+		countEl.classList.toggle('ignored', !!ignored); // smaller, so the row never wraps
+		countEl.textContent = res.count + ' of ' + total + ' Pok\u00e9mon' +
+			(ignored ? ' (' + ignored + (ignored === 1 ? ' term' : ' terms') + ' ignored)' : '');
+		if (state.tab === 'syntax') drawSyntaxErrors();
 		view.lastMs = Math.round(performance.now() - t0);
+	}
+
+	// Underlines bad terms in the Syntax box (an overlay with see-through text
+	// on top of the input) and lists why under it. Only after Enter.
+	function drawSyntaxErrors() {
+		var input = view.root.querySelector('.psas-sx');
+		var mark = view.root.querySelector('.psas-sxmark');
+		var list = view.root.querySelector('.psas-sxerrors');
+		if (!input || !mark || !list) return;
+		var parsed = view.sxParsed;
+		var errs = parsed && input.value === state.syntaxRun ? parsed.errors : [];
+		var text = state.syntaxRun, html = '', at = 0;
+		var sorted = errs.slice().sort(function (a, b) { return a.start - b.start; });
+		for (var i = 0; i < sorted.length; i++) {
+			var e = sorted[i];
+			if (e.start < at) continue;
+			html += esc(text.slice(at, e.start)) + '<u>' + esc(text.slice(e.start, e.end)) + '</u>';
+			at = e.end;
+		}
+		html += esc(text.slice(at));
+		var cs = window.getComputedStyle ? getComputedStyle(input) : null;
+		if (cs) {
+			mark.style.font = cs.font;
+			mark.style.letterSpacing = cs.letterSpacing;
+			mark.style.paddingLeft = (parseFloat(cs.paddingLeft) + parseFloat(cs.borderLeftWidth)) + 'px';
+		}
+		mark.innerHTML = errs.length ? '<span style="margin-left:' + (-input.scrollLeft) + 'px">' + html + '</span>' : '';
+		list.innerHTML = errs.map(function (e) {
+			return '<div><code>' + esc(state.syntaxRun.slice(e.start, e.end)) + '</code> ' + esc(e.msg) + '</div>';
+		}).join('');
+	}
+	function clearSyntaxMarks() {
+		var mark = view && view.root.querySelector('.psas-sxmark');
+		if (mark) mark.innerHTML = '';
+	}
+
+	function syntaxHelpHTML() {
+		function row(a, b) { return '<tr><td>' + a + '</td><td>' + b + '</td></tr>'; }
+		return '<p><strong>Syntax search</strong> \u2013 press Enter to search.</p><table>' +
+			row('<code>t:fire</code>', 'type (or <code>type:</code>)') +
+			row('<code>a:intimidate</code>', 'ability (or <code>ability:</code>)') +
+			row('<code>m:"trick room"</code>', 'learns a move (or <code>move:</code>)') +
+			row('<code>garch</code>, <code>n:garch</code>', 'name contains') +
+			row('<code>is:canmega</code>', 'legendary, mythical, mega, canmega, nfe, lc, paradox') +
+			row('<code>tier:ou</code>, <code>tier>=uu</code>', 'exact tier, or UU and better (<code>tier<=ru</code>: RU and lower)') +
+			row('<code>spe>=100</code>', 'base stat: hp atk def spa spd spe bst, with >= > = <= <') +
+			row('<code>sort:spa,-spe</code>', 'sort, highest first; <code>-</code> for lowest first; also name, tier') +
+			row('<code>group:none</code>', 'don\'t group by tier') +
+			row('<code>-t:dark</code>, <code>not</code>', 'exclude') +
+			row('<code>or</code>, <code>( )</code>', 'either; brackets group. A space means and.') +
+			'</table><p>Example: <code>is:canmega t:psychic (m:tailwind or m:"trick room") sort:spa</code></p>';
+	}
+
+	function copyText(text, btn) {
+		function done() {
+			var icon = btn.querySelector('i');
+			icon.className = 'fa fa-check';
+			setTimeout(function () { icon.className = 'fa fa-clipboard'; }, 1200);
+		}
+		// Older way, for when the clipboard API is missing or refused.
+		function fallback() {
+			var ta = document.createElement('textarea');
+			ta.value = text;
+			document.body.appendChild(ta);
+			ta.select();
+			try { if (document.execCommand('copy')) done(); } catch (err) {}
+			document.body.removeChild(ta);
+		}
+		if (navigator.clipboard && navigator.clipboard.writeText) {
+			navigator.clipboard.writeText(text).then(done, fallback);
+			return;
+		}
+		fallback();
 	}
 
 	var timers = {};
@@ -869,6 +1291,13 @@
 	}
 
 	function bindPanel(root) {
+		// Keep the underlines lined up when a long query scrolls in its box
+		// (scroll events don't bubble, so listen in the capture phase).
+		root.addEventListener('scroll', function (e) {
+			if (!e.target.classList || !e.target.classList.contains('psas-sx')) return;
+			var marked = root.querySelector('.psas-sxmark span');
+			if (marked) marked.style.marginLeft = (-e.target.scrollLeft) + 'px';
+		}, true);
 		root.addEventListener('click', function (e) {
 			var t = e.target;
 			var el;
@@ -911,6 +1340,7 @@
 				for (var i = 0; i < tabs.length; i++) tabs[i].classList.toggle('cur', tabs[i] === el);
 				root.querySelector('.psas-advanced').style.display = state.tab === 'advanced' ? '' : 'none';
 				root.querySelector('.psas-syntax').style.display = state.tab === 'syntax' ? '' : 'none';
+				runSearch();
 				return;
 			}
 			if ((el = t.closest('.psas-rowreset'))) {
@@ -930,6 +1360,26 @@
 					state.tierWorst = '';
 				}
 				remount();
+				return;
+			}
+			if ((el = t.closest('.psas-sxhelp'))) {
+				var hwrap = el.parentNode, hopen = hwrap.querySelector('.psas-infopop');
+				if (hopen) { hwrap.removeChild(hopen); return; }
+				var hpop = document.createElement('div');
+				hpop.className = 'psas-infopop psas-helppop';
+				hpop.innerHTML = syntaxHelpHTML();
+				hwrap.appendChild(hpop);
+				return;
+			}
+			if (t.closest('.psas-sxfrom')) {
+				syncCats();
+				var sxIn = root.querySelector('.psas-sx');
+				state.syntax = state.syntaxRun = sxIn.value = stateToSyntax(state);
+				runSearch();
+				return;
+			}
+			if ((el = t.closest('.psas-sxcopy'))) {
+				copyText(root.querySelector('.psas-sx').value, el);
 				return;
 			}
 			if ((el = t.closest('.psas-info'))) {
@@ -1005,7 +1455,10 @@
 		});
 		root.addEventListener('input', function (e) {
 			var t = e.target;
-			if (t.classList.contains('psas-name')) {
+			if (t.classList.contains('psas-sx')) {
+				state.syntax = t.value;
+				clearSyntaxMarks();
+			} else if (t.classList.contains('psas-name')) {
 				state.name = t.value;
 				debounce('search', runSearch, 120);
 			} else if (t.classList.contains('psas-pop-search')) {
@@ -1057,6 +1510,14 @@
 				afterItemChange(ddEl);
 				return;
 			}
+			// Enter in the Syntax box runs the query (it never adds a Pokemon).
+			if (e.key === 'Enter' && e.target.classList.contains('psas-sx')) {
+				e.preventDefault();
+				e.stopPropagation();
+				state.syntax = state.syntaxRun = e.target.value;
+				runSearch();
+				return;
+			}
 			// Enter in our name box adds the first result, like the site's own box.
 			if (e.key === 'Enter' && e.target.classList.contains('psas-name')) {
 				e.preventDefault();
@@ -1083,8 +1544,10 @@
 	// Close an open dropdown when clicking anywhere else.
 	document.addEventListener('mousedown', function (e) {
 		if (view && view.openDD && !view.openDD.contains(e.target)) closeDropdown();
-		var info = view && view.root.querySelector('.psas-infopop');
-		if (info && !info.parentNode.contains(e.target)) info.parentNode.removeChild(info);
+		var pops = view ? view.root.querySelectorAll('.psas-infopop') : [];
+		for (var i = 0; i < pops.length; i++) {
+			if (!pops[i].parentNode.contains(e.target)) pops[i].parentNode.removeChild(pops[i]);
+		}
 	}, true);
 
 	/*********************************************************
@@ -1259,6 +1722,9 @@
 		getState: function () { return state; },
 		runQuery: runQuery,
 		defaultState: defaultState,
+		parseSyntax: parseSyntax,
+		syntaxQuery: syntaxQuery,
+		stateToSyntax: stateToSyntax,
 		lastSearchMs: function () { return view && view.lastMs; },
 	};
 

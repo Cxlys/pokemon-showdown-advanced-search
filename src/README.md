@@ -1,7 +1,7 @@
 # Showdown Advanced Search (userscript)
 
 Replaces the Pokemon list in Pokemon Showdown's teambuilder with an advanced
-search. Version 0.1.9.
+search. Version 0.2.1.
 
 ## Install (Tampermonkey, Chrome)
 1. Make sure Tampermonkey can run scripts: right-click the Tampermonkey icon >
@@ -64,11 +64,21 @@ Only Pokemon legal in the team's format are listed (Showdown's own legal list).
 Filters stay while the page is open, so you can add several team members with
 the same search; the name box starts empty for each new slot.
 
+## Syntax search (v0.2.1)
+The Syntax search tab takes a typed query and runs it when you press Enter, for example
+`is:canmega t:psychic (m:tailwind or m:"trick room") sort:spa`.
+Keys: `t:`/`type:`, `a:`/`ability:`, `m:`/`move:`, `n:`/`name:` (or a bare word),
+`is:` (legendary, mythical, mega, canmega, nfe, lc, paradox), `tier:ou`, `tier>=uu`,
+stats such as `spe>=100`, `sort:spa,-spe`, `group:none`. A space means and; use `or`
+and brackets for either; `-` or `not` excludes. Bad terms are underlined and skipped.
+"From Advanced" fills the box with the Advanced tab's filters, and the copy button
+copies the query. The ? button shows the full list.
+
 ## Turn it off quickly
 In the browser console: `PSAS_DISABLED = true` (Showdown's own list comes
 back), or disable the script in Tampermonkey.
 
 ## Not in this version
-- Syntax search tab (placeholder only), and export filters to syntax.
+- Opening a syntax query in the Advanced tab.
 - Remembering filters after a reload.
 - Type resistances, "only these types".
