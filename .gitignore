@@ -29,3 +29,7 @@ desktop.ini
 *.tmp
 *.swp
 *~
+
+# Private project notes (kept on disk only)
+CLAUDE-PROJECT.md
+research/
