@@ -53,9 +53,11 @@ For example, you can create a Show tag called 'Weather Setter' that includes the
 
 ...which will search for all Pokémon that meet that criteria, and if you want to re-use that syntax, you can simply use it in the Show dropdown in the Advanced search menu, or call it using `is:"weather setter"` (or `is:weather-setter`).
 
-<img width="517" height="326" alt="image" src="https://github.com/user-attachments/assets/ee5aa5c9-9784-4ae3-b329-c57f9f3d6e18" />
+<img width="517" height="326" alt="image including a search using a custom weather setters tag, that searches for all pokemon with a weather setting ability (i.e. drought)" src="https://github.com/user-attachments/assets/ee5aa5c9-9784-4ae3-b329-c57f9f3d6e18" />
 
 Finally, with the syntax-based searching, this also allows you to **export and save your searches**. There is a button that allows you to copy to clipboard your Advanced Search, which can be re-used later or turned into a custom Show tag.
+
+If you'd like to learn how to write the syntax-based searches, there is a ? icon to the right of the textbox which explains each tag and how to use it.
 
 ## Compatibility
 
