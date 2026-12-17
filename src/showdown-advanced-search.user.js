@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Showdown Advanced Search
 // @namespace    https://play.pokemonshowdown.com/
-// @version      0.2.1
+// @version      0.2.2
 // @description  Replaces the Pokemon list in Pokemon Showdown's teambuilder with an advanced search: include/exclude filters, match all/any, base stat limits, multi-stat sorting, categories, tier ranges and a typed syntax search.
 // @match        https://play.pokemonshowdown.com/*
 // @match        https://*.psim.us/*
@@ -34,7 +34,7 @@
 (function () {
 	'use strict';
 
-	var VERSION = '0.2.1';
+	var VERSION = '0.2.2';
 	var LOG = '[Advanced Search]';
 
 	/*********************************************************
@@ -714,7 +714,7 @@
 	 *********************************************************/
 
 	var CSS = [
-		'.psas-root{position:relative;padding:4px 0 0 0}',
+		'.psas-root{position:relative;padding:4px 0 0 0;-webkit-text-size-adjust:100%;-moz-text-size-adjust:none;text-size-adjust:100%}',
 		'.psas-panel{margin:0 5px 6px 5px;padding:6px 8px;border:1px solid #AAA;border-radius:4px;background:rgba(255,255,255,.55);font-size:9pt}',
 		'.dark .psas-panel{background:rgba(30,30,30,.6);border-color:#555}',
 		'.psas-tabs{display:flex;align-items:center;gap:4px;margin:0 5px 4px 5px}',
@@ -791,6 +791,20 @@
 		'.psas-statbox-in{position:absolute;top:0;bottom:0;left:8px;right:0;display:flex;flex-direction:column}',
 		'.psas-statbox-head{flex:none;display:flex;align-items:center;gap:3px;margin:1px 0 3px 0}',
 		'.psas-stats-scroll{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden}',
+		// Narrow screens (phones): the base stats box goes under the filters.
+		'.psas-narrow .psas-cols{flex-direction:column;gap:6px}',
+		'.psas-narrow .psas-statbox{flex:none;min-height:0;border-left:0;border-top:1px solid #BBB;padding:6px 0 0 0}',
+		'.dark .psas-narrow .psas-statbox{border-color:#555}',
+		'.psas-narrow .psas-statbox-in{position:static}',
+		'.psas-narrow .psas-stats-scroll{max-height:150px}',
+		// Tabs on the first line; count and buttons on the second.
+		'.psas-narrow .psas-tabs{flex-wrap:wrap}',
+		'.psas-narrow .psas-spacer-tabs{flex:0 0 100%;height:0}',
+		'.psas-narrow .psas-count{margin-right:auto}',
+		// Info and help popups: anchor to the whole row so they stay on screen.
+		'.psas-narrow .psas-tabs,.psas-narrow .psas-panel{position:relative}',
+		'.psas-narrow .psas-infowrap{position:static}',
+		'.psas-narrow .psas-infopop{max-width:100%;box-sizing:border-box;white-space:normal}',
 		'.psas-statbox .button{padding:1px 4px;font-size:8pt}',
 		'.psas-statbox select.button{padding:0 1px}',
 		'.psas-statbox .psas-val{width:38px;font-size:8pt;padding:1px 2px}',
@@ -924,7 +938,7 @@
 		buf += '<div class="psas-tabs">';
 		buf += '<button type="button" class="button psas-tab' + (state.tab === 'advanced' ? ' cur' : '') + '" data-tab="advanced">Advanced search</button>';
 		buf += '<button type="button" class="button psas-tab' + (state.tab === 'syntax' ? ' cur' : '') + '" data-tab="syntax">Syntax search</button>';
-		buf += '<span class="psas-spacer"></span><span class="psas-count"></span>';
+		buf += '<span class="psas-spacer psas-spacer-tabs"></span><span class="psas-count"></span>';
 		buf += '<button type="button" class="button psas-reset" title="Clear all filters"><i class="fa fa-undo"></i> Reset All</button>';
 		// Copies the current tab's search as syntax.
 		buf += '<button type="button" class="button psas-copysx" title="Copy as syntax"><i class="fa fa-clipboard"></i></button>';
@@ -1186,6 +1200,28 @@
 		view.rendered = end;
 	}
 
+	// Does the results box scroll by itself? On narrow screens (phones,
+	// under 640px) Showdown scrolls the whole teambuilder room instead, so the
+	// box grows with its content and its own scroll position never changes.
+	function listScrolls() {
+		var oy = window.getComputedStyle ? getComputedStyle(view.el).overflowY : 'scroll';
+		return oy === 'scroll' || oy === 'auto';
+	}
+	// Is the end of the rendered list within ~600px of the visible area?
+	function nearEnd() {
+		var el = view.el;
+		if (listScrolls()) return el.scrollTop + el.clientHeight > el.scrollHeight - 600;
+		var ul = view.root.querySelector('.psas-results');
+		return ul.getBoundingClientRect().bottom < (window.innerHeight || 800) + 600;
+	}
+	// Render rows only until the screen is filled; more come while scrolling.
+	// (Before v0.2.2 this rendered every row on phones, because the "box is
+	// not filled yet" check never became false there: the main phone slowdown.)
+	function fillVisible() {
+		var guard = 0;
+		while (view.rendered < view.rows.length && nearEnd() && guard++ < 6) renderMore();
+	}
+
 	function runSearch() {
 		if (!view) return;
 		var t0 = performance.now();
@@ -1206,8 +1242,7 @@
 		var ul = view.root.querySelector('.psas-results');
 		ul.innerHTML = sortRowHTML() + (res.count ? '' : '<li class="psas-empty">No Pok\u00e9mon match these filters.</li>');
 		renderMore();
-		// keep rendering until the visible area is filled
-		while (view.rendered < view.rows.length && view.el.scrollHeight <= view.el.clientHeight + 200) renderMore();
+		fillVisible();
 		var total = Object.keys(view.ctx.legal).length;
 		var countEl = view.root.querySelector('.psas-count');
 		countEl.classList.toggle('ignored', !!ignored); // smaller, so the row never wraps
@@ -1593,10 +1628,15 @@
 		bindPanel(view.root);
 		if (!el.psasScrollBound) {
 			el.psasScrollBound = true;
-			el.addEventListener('scroll', function () {
-				if (!view || view.el !== el || !view.rows) return;
-				if (el.scrollTop + el.clientHeight > el.scrollHeight - 600) renderMore();
-			});
+			var onScroll = function (e) {
+				if (!view || view.el !== el || !view.rows || view.rendered >= view.rows.length) return;
+				// Ignore unrelated scrolling (chat, our own dropdown lists).
+				if (e.target !== document && !e.target.contains(el)) return;
+				fillVisible();
+			};
+			// Phones: the teambuilder room scrolls, not the results box. Scroll
+			// events don't bubble, so listen in the capture phase to get both.
+			window.addEventListener('scroll', onScroll, { passive: true, capture: true });
 		}
 		// Keyup already updates us via updateChart; this also catches paste and
 		// autocomplete, which fire no keyup.
@@ -1609,8 +1649,20 @@
 		}
 		if (!el.psasResizeBound) {
 			el.psasResizeBound = true;
-			if (window.ResizeObserver) new ResizeObserver(function () { if (view && view.el === el) fitWidth(); }).observe(el);
-			window.addEventListener('resize', function () { if (view && view.el === el) fitWidth(); });
+			// Only width changes matter. On phones the box grows taller with every
+			// batch of rows, which used to re-run the layout code each time.
+			// The window width counts too: under 640px the box is always 640px wide
+			// and Showdown scales it to fit.
+			var lastW = '';
+			var onResize = function () {
+				if (!view || view.el !== el) return;
+				var w = el.clientWidth + '/' + window.innerWidth;
+				if (w === lastW) return;
+				lastW = w;
+				fitWidth();
+			};
+			if (window.ResizeObserver) new ResizeObserver(onResize).observe(el);
+			window.addEventListener('resize', onResize);
 		}
 		fitWidth();
 		fitChips();
@@ -1623,12 +1675,22 @@
 	function fitWidth() {
 		if (!view) return;
 		var ref = view.room.$('.teamchart .setchart')[0];
-		if (!ref) return;
-		var right = ref.getBoundingClientRect().right;
 		var left = view.root.getBoundingClientRect().left + 5; // panel margin
-		var w = Math.floor(right - left);
+		var w = ref ? Math.floor(ref.getBoundingClientRect().right - left) : 0;
+		// On phones (Showdown's narrow layout, under 640px) use the full width.
+		var phone = (window.innerWidth || 1000) < 640;
+		// There Showdown also shrinks the teambuilder (a 640px page scaled to the
+		// screen), which makes our text tiny. Undo that for the panel only; the
+		// results keep Showdown's own size.
+		var scale = view.root.offsetWidth ? view.root.getBoundingClientRect().width / view.root.offsetWidth : 1;
+		var zoom = phone && scale > 0 && scale < 0.99 ? String(1 / scale) : '';
 		var els = view.root.querySelectorAll('.psas-tabs, .psas-panel');
-		for (var i = 0; i < els.length; i++) els[i].style.maxWidth = w > 300 ? w + 'px' : '';
+		for (var i = 0; i < els.length; i++) {
+			els[i].style.maxWidth = !phone && w > 300 ? w + 'px' : '';
+			els[i].style.zoom = zoom;
+		}
+		var panelW = view.root.querySelector('.psas-panel').getBoundingClientRect().width;
+		view.root.classList.toggle('psas-narrow', phone || (panelW > 0 && panelW < 520));
 		fitChips();
 	}
 
@@ -1701,6 +1763,18 @@
 		};
 		updateChart.psas = true;
 		TR.prototype.updateChart = updateChart;
+
+		// Showdown sets the phone scale in show(), which can run after we mount.
+		var origShow = TR.prototype.show;
+		TR.prototype.show = function () {
+			var ret = origShow.apply(this, arguments);
+			try {
+				if (view && view.room === this) fitWidth();
+			} catch (err) {
+				console.error(LOG, err);
+			}
+			return ret;
+		};
 
 		// Monotype/Monothreat: Showdown pre-filters the list to the team's type when
 		// adding a Pokemon. Carry that over as a Type filter.
