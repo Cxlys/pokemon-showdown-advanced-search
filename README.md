@@ -94,5 +94,5 @@ I'm happy with how it is currently, however, I'm more than happy to be proven wr
 
 Pokémon and all related names are trademarks of Nintendo, Game Freak and The Pokémon Company. This project is unofficial and not affiliated with or endorsed by Smogon, Pokémon Showdown or The Pokémon Company.
 
-### License
+## License
 Released under the [MIT License](LICENSE). You're free to use, modify and share it, as long as the copyright notice is kept.
