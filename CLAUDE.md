@@ -91,12 +91,14 @@ Filter UI (visual builder now; a Scryfall-style typed syntax is a maybe-later):
 - Base stats section (confirmed): its own section, not a dropdown. One row
   per condition: stat (HP, Atk, Def, SpA, SpD, Spe, BST) + comparator
   (< / = / >, or >= / <=) + number box. One filter per line; multiple
-  lines allowed.
-- Category toggles ("Show", confirmed; list as of v0.1.2): Legendary,
-  Mythical, Mega, Can Mega Evolve, NFE (middle stage), Little Cup (first
-  stage that can evolve), Paradox. Each cycles off -> X (hide) -> ! (must
-  be) -> off; first click goes to X because hiding is the common case.
-  Hiding Can Mega Evolve also hides Mega formes.
+  lines allowed. Layout (v0.1.3): a compact box on the right of the panel
+  with a "Base stats" header and a small + button to add a line; the box
+  scrolls instead of growing.
+- Category filter ("Show", confirmed): Legendary, Mythical, Mega, Can Mega
+  Evolve, NFE (middle stage), Little Cup (first stage that can evolve),
+  Paradox. As of v0.1.3 it is a dropdown like the others: left-click = must
+  be, right-click = hide. Chosen categories appear as removable buttons
+  beside the dropdown. Hiding Can Mega Evolve also hides Mega formes.
 - Sort control on each stat row (confirmed): cycles off -> up arrow (highest
   first) -> down arrow (lowest first). A stat can be sorted with no filter
   value (e.g. Spe >= 100 sorted by Spe, or just sort by SpA). Several sorted
@@ -158,11 +160,10 @@ Filter UI (visual builder now; a Scryfall-style typed syntax is a maybe-later):
   it. Only one thread works on a feature branch at a time (shared folder).
 
 ## Current state
-- v0.1.2 userscript in `src/` on branch `feature/search-fixes`
-  (commit 754cb64). v0.1.1 was 4b2a5dc on `feature/advanced-search-v1`.
-- Undecided experiments on branches `feature/show-dropdown` and
-  `feature/stat-box`.
+- v0.1.3 userscript in `src/`, merged into `main` (merge commit 579e65f).
+  All feature branches are merged and deleted; only `main` remains.
   Install steps in `src/README.md`.
+- Next: layout tweaks (the owner), on a new feature branch.
 - Research notes live in `research/`.
 
 ## Working rules
