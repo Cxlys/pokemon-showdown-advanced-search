@@ -574,6 +574,12 @@
 			'<div class="psas-pop-hint">Click: include \u2713 \u2192 exclude \u2717 \u2192 off. Right-click: exclude.</div>';
 		dd.appendChild(pop);
 		view.openDD = dd;
+		// Keep the popup inside the results pane (it scrolls sideways otherwise).
+		var pane = view.el.getBoundingClientRect();
+		var box = pop.getBoundingClientRect();
+		if (box.right > pane.right - 6) {
+			pop.style.left = Math.min(0, pane.right - 6 - box.right) + 'px';
+		}
 		renderPopList(pop, key);
 		pop.querySelector('.psas-pop-search').focus();
 	}
@@ -826,6 +832,15 @@
 			el.addEventListener('scroll', function () {
 				if (!view || view.el !== el || !view.rows) return;
 				if (el.scrollTop + el.clientHeight > el.scrollHeight - 600) renderMore();
+			});
+		}
+		// Keyup already updates us via updateChart; this also catches paste and
+		// autocomplete, which fire no keyup.
+		var nativeInput = room.$('input[name=pokemon]')[0];
+		if (nativeInput && !nativeInput.psasBound) {
+			nativeInput.psasBound = true;
+			nativeInput.addEventListener('input', function () {
+				if (room.curChartType === 'pokemon') room.updateChart();
 			});
 		}
 		el.scrollTop = 0;
