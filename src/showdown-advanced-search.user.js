@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Showdown Advanced Search
 // @namespace    https://play.pokemonshowdown.com/
-// @version      0.1.2-show
+// @version      0.1.3
 // @description  Replaces the Pokemon list in Pokemon Showdown's teambuilder with an advanced search: include/exclude filters, match all/any, base stat limits, multi-stat sorting, categories and tier ranges.
 // @match        https://play.pokemonshowdown.com/*
 // @match        https://*.psim.us/*
@@ -34,7 +34,7 @@
 (function () {
 	'use strict';
 
-	var VERSION = '0.1.2-show';
+	var VERSION = '0.1.3';
 	var LOG = '[Advanced Search]';
 
 	/*********************************************************
@@ -435,6 +435,17 @@
 		'.psas-chip .fa-times{opacity:.6;margin-left:2px}',
 		'.psas-stats{display:flex;flex-direction:column;align-items:flex-start;gap:3px}',
 		'.psas-statrow{display:flex;align-items:center;gap:3px}',
+		'.psas-cols{display:flex;align-items:stretch;gap:8px}',
+		'.psas-main{flex:1;min-width:0}',
+		'.psas-statbox{position:relative;flex:0 0 218px;min-height:70px;border-left:1px solid #BBB;padding-left:8px}',
+		'.dark .psas-statbox{border-color:#555}',
+		'.psas-statbox-in{position:absolute;top:0;bottom:0;left:8px;right:0;overflow-y:auto;overflow-x:hidden}',
+		'.psas-statbox-head{display:flex;align-items:center;margin:1px 0 3px 0}',
+		'.psas-statbox .button{padding:1px 4px;font-size:8pt}',
+		'.psas-statbox select.button{padding:0 1px}',
+		'.psas-statbox .psas-val{width:38px;font-size:8pt;padding:1px 2px}',
+		'.psas-statbox .psas-stats{gap:2px}',
+		'.psas-statnone{color:#888;font-size:8pt}',
 		'.psas-val{width:46px}',
 		'.psas-sort.on{border-color:#4A7BB5;color:#1D4F8A}',
 		'.dark .psas-sort.on{color:#9CC1EE}',
@@ -524,7 +535,7 @@
 			buf += '<button type="button" class="button psas-del" title="Remove"><i class="fa fa-times"></i></button>';
 			buf += '</span>';
 		}
-		buf += '<button type="button" class="button psas-addstat"><i class="fa fa-plus"></i> Stat</button>';
+		if (!state.stats.length) buf += '<span class="psas-statnone">Press + to add one</span>';
 		return buf;
 	}
 
@@ -549,6 +560,9 @@
 		buf += '</div>';
 
 		buf += '<div class="psas-panel psas-advanced"' + (state.tab !== 'advanced' ? ' style="display:none"' : '') + '>';
+		// Two columns: filters on the left, a compact base stats box on the
+		// right (experiment, the owner 17 Dec 2026).
+		buf += '<div class="psas-cols"><div class="psas-main">';
 		// name + dropdowns
 		buf += '<div class="psas-line"><label class="psas-lbl">Name</label>';
 		buf += '<input type="text" class="textbox psas-name" placeholder="part of a name" value="' + esc(state.name) + '" autocomplete="off" />';
@@ -579,8 +593,14 @@
 		buf += ' to <select class="button psas-tierworst">' + tierOptions(ctx, state.tierWorst, 'lowest') + '</select>';
 		buf += ' <label style="margin-left:10px"><input type="checkbox" class="psas-group"' + (state.group ? ' checked' : '') + ' /> Group by tier</label>';
 		buf += '</div>';
-		// stats
-		buf += '<div class="psas-line"><label class="psas-lbl">Base stats</label><span class="psas-stats">' + renderStatRows(ctx) + '</span></div>';
+		buf += '</div>';
+		// stats box: header with a small + on the right, rows underneath. It
+		// scrolls instead of growing, so adding stats doesn't push the list down.
+		buf += '<div class="psas-statbox"><div class="psas-statbox-in">';
+		buf += '<div class="psas-statbox-head"><b>Base stats</b><span class="psas-spacer"></span>';
+		buf += '<button type="button" class="button psas-addstat" title="Add a base stat filter"><i class="fa fa-plus"></i></button></div>';
+		buf += '<div class="psas-stats">' + renderStatRows(ctx) + '</div>';
+		buf += '</div></div></div>';
 		buf += '</div>';
 
 		buf += '<div class="psas-panel psas-syntax"' + (state.tab !== 'syntax' ? ' style="display:none"' : '') + '>';
@@ -861,6 +881,8 @@
 			if (t.closest('.psas-addstat')) {
 				state.stats.push({ stat: 'spe', cmp: '>=', value: '', sort: 0 });
 				rerenderStats();
+				var box = view.root.querySelector('.psas-statbox-in');
+				if (box) box.scrollTop = box.scrollHeight;
 				return;
 			}
 			var sr = t.closest('.psas-statrow');
