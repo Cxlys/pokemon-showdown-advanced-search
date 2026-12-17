@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Showdown Advanced Search
 // @namespace    https://play.pokemonshowdown.com/
-// @version      0.1.4
+// @version      0.1.5
 // @description  Replaces the Pokemon list in Pokemon Showdown's teambuilder with an advanced search: include/exclude filters, match all/any, base stat limits, multi-stat sorting, categories and tier ranges.
 // @match        https://play.pokemonshowdown.com/*
 // @match        https://*.psim.us/*
@@ -34,7 +34,7 @@
 (function () {
 	'use strict';
 
-	var VERSION = '0.1.4';
+	var VERSION = '0.1.5';
 	var LOG = '[Advanced Search]';
 
 	/*********************************************************
@@ -408,6 +408,14 @@
 		'.psas-groupline{margin-top:8px}',
 		'.psas-dd{position:relative;display:inline-block}',
 		'.psas-dd-btn{max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:middle}',
+		'.psas-line.psas-nowrap{flex-wrap:nowrap}',
+		'.psas-nowrap .psas-dd{flex:1 1 0;min-width:0}',
+		'.psas-nowrap .psas-dd-btn{width:100%;max-width:none;text-align:left;position:relative;padding-right:14px}',
+		'.psas-nowrap .psas-dd-btn .fa-caret-down{position:absolute;right:4px;top:50%;margin-top:-6px}',
+		'.psas-nowrap .psas-dd-show{flex:0 0 auto}',
+		'.psas-nowrap .psas-dd-show .psas-dd-btn{width:auto}',
+		'.psas-nowrap .psas-chips{flex:1 1 auto;min-width:0;flex-wrap:nowrap;overflow:hidden}',
+		'.psas-chips .button{flex:none;padding:1px 4px}',
 		'.psas-dd-btn.active{border-color:#4A7BB5;color:#1D4F8A;font-weight:bold}',
 		'.psas-dd-btn img{vertical-align:middle;margin:-3px 0 -2px 0}',
 		'.dark .psas-dd-btn.active{color:#9CC1EE}',
@@ -494,19 +502,20 @@
 		var g = state[key];
 		var inc = keysWith(g.items, 1), exc = keysWith(g.items, -1);
 		var total = inc.length + exc.length;
-		if (key === 'show') return esc(total ? 'Show' : 'Show: all'); // the chips list them
-		if (!total) return esc(title + ': any');
-		if (total > 2) {
+		// The buttons have a fixed width (the owner, 17 Dec 2026: rows must not wrap),
+		// so keep the text short; the hover title has the full list.
+		if (key === 'show' || !total) return esc(title);
+		if (key === 'types') {
 			// 3+ types that must ALL match is impossible (a Pokemon has at most 2),
 			// so show the "???" type icon then; otherwise a count.
-			if (key === 'types' && g.mode !== 'any' && inc.length > 2) return esc(title + ': ') + typeIcon('???');
-			return esc(title + ': ' + total + ' selected');
+			if (g.mode !== 'any' && inc.length > 2) return typeIcon('???');
+			if (total > 2) return esc(title + ' (' + total + ')');
+			var icons = inc.map(typeIcon).join(g.mode === 'any' ? ' / ' : ' ');
+			if (exc.length) icons += (inc.length ? ' ' : '') + '\u2717' + exc.map(typeIcon).join(' ');
+			return icons;
 		}
-		var show = key === 'types' ? typeIcon : esc;
-		var parts = [];
-		if (inc.length) parts.push(inc.map(show).join(g.mode === 'any' ? ' or ' : (key === 'types' ? ' ' : ' + ')));
-		if (exc.length) parts.push('not ' + exc.map(show).join(key === 'types' ? ' ' : ', '));
-		return esc(title + ': ') + parts.join('; ');
+		if (total === 1) return (exc.length ? '\u2717 ' + esc(exc[0]) : esc(inc[0]));
+		return esc(title + ' (' + total + ')');
 	}
 
 	function catClass(v) { return v === -1 ? ' hide' : v === 1 ? ' must' : ''; }
@@ -572,7 +581,7 @@
 		buf += '<div class="psas-line"><label class="psas-lbl">Name</label>';
 		buf += '<input type="text" class="textbox psas-name" placeholder="part of a name" value="' + esc(state.name) + '" autocomplete="off" />';
 		buf += '</div>';
-		buf += '<div class="psas-line"><label class="psas-lbl">Filters</label>';
+		buf += '<div class="psas-line psas-nowrap"><label class="psas-lbl">Filters</label>';
 		for (var d = 0; d < DROPDOWNS.length; d++) {
 			var key = DROPDOWNS[d][0];
 			if (key === 'abilities' && (ctx.gen < 3 || !ctx.abilities.length)) continue;
@@ -587,7 +596,7 @@
 		// the chosen ones as buttons beside it; click a button to remove it
 		// (experiment, the owner 17 Dec 2026).
 		var showActive = keysWith(state.show.items, 1).length || keysWith(state.show.items, -1).length;
-		buf += '<div class="psas-line"><label class="psas-lbl">Show</label>';
+		buf += '<div class="psas-line psas-nowrap"><label class="psas-lbl">Show</label>';
 		buf += '<span class="psas-dd psas-dd-show" data-dd="show">';
 		buf += '<button type="button" class="button psas-dd-btn' + (showActive ? ' active' : '') + '" title="' + esc(ddLabel('show', 'Show')) + '">' + ddButtonHTML('show', 'Show') + ' <i class="fa fa-caret-down"></i></button>';
 		buf += '</span><span class="psas-chips">' + chipsHTML() + '</span>';
@@ -624,16 +633,33 @@
 		return '<button type="button" class="button psas-rowreset" data-reset="' + kind + '" title="Reset this row"><i class="fa fa-undo"></i></button>';
 	}
 
+	// Short chip names so more fit on the one line.
+	var CHIP_NAMES = { 'Legendary': 'Legend', 'Mythical': 'Myth', 'Can Mega Evolve': 'Can Mega', 'Little Cup': 'LC' };
 	function chipsHTML() {
 		var buf = '';
 		for (var c = 0; c < CATEGORIES.length; c++) {
 			var label = CATEGORIES[c][1], v = state.show.items[label];
 			if (!v) continue;
 			buf += '<button type="button" class="button psas-chip' + catClass(v) + '" data-v="' + esc(label) + '" title="' +
-				(v === 1 ? 'Only showing these' : 'Hiding these') + ' (click to remove)">' +
-				(v === 1 ? '\u2713 ' : '\u2717 ') + esc(label) + ' <i class="fa fa-times"></i></button>';
+				(v === 1 ? 'Only showing: ' : 'Hiding: ') + esc(label) + ' (click to remove)">' +
+				(v === 1 ? '\u2713 ' : '\u2717 ') + esc(CHIP_NAMES[label] || label) + '</button>';
 		}
-		return buf;
+		return buf + '<button type="button" class="button psas-chipmore" style="display:none" title="More: open the Show list"></button>';
+	}
+	// Hide the chips that don't fit on the line and show "+N" instead.
+	function fitChips() {
+		var box = view && view.root.querySelector('.psas-chips');
+		if (!box) return;
+		var chips = box.querySelectorAll('.psas-chip'), more = box.querySelector('.psas-chipmore');
+		for (var i = 0; i < chips.length; i++) chips[i].style.display = '';
+		more.style.display = 'none';
+		var hidden = 0;
+		for (var j = chips.length - 1; j >= 0 && box.scrollWidth > box.clientWidth + 1; j--) {
+			chips[j].style.display = 'none';
+			hidden++;
+			more.textContent = '+' + hidden;
+			more.style.display = '';
+		}
 	}
 	// Copy the Show dropdown (labels) into state.cats (keys) for the engine.
 	function syncCats() {
@@ -892,6 +918,10 @@
 				remount();
 				return;
 			}
+			if (t.closest('.psas-chipmore')) {
+				openDropdown(root.querySelector('.psas-dd-show'));
+				return;
+			}
 			if ((el = t.closest('.psas-chip'))) {
 				delete state.show.items[el.getAttribute('data-v')];
 				afterItemChange(root.querySelector('.psas-dd-show'));
@@ -1010,6 +1040,7 @@
 		refreshDropdownButton(dd);
 		var chips = view.root.querySelector('.psas-chips');
 		if (chips) chips.innerHTML = chipsHTML();
+		fitChips();
 		runSearch();
 	}
 
@@ -1065,6 +1096,7 @@
 			window.addEventListener('resize', function () { if (view && view.el === el) fitWidth(); });
 		}
 		fitWidth();
+		fitChips();
 		el.scrollTop = 0;
 		runSearch();
 	}
@@ -1080,6 +1112,7 @@
 		var w = Math.floor(right - left);
 		var els = view.root.querySelectorAll('.psas-tabs, .psas-panel');
 		for (var i = 0; i < els.length; i++) els[i].style.maxWidth = w > 300 ? w + 'px' : '';
+		fitChips();
 	}
 
 	function remount() {
