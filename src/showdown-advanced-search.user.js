@@ -1443,7 +1443,7 @@
 		dd.appendChild(pop);
 		view.openDD = dd;
 		// Keep the popup inside the results pane (it scrolls sideways otherwise).
-		var pane = (view.scroller).getBoundingClientRect();
+		var pane = view.scroller.getBoundingClientRect();
 		var box = pop.getBoundingClientRect();
 		if (box.right > pane.right - 6) {
 			pop.style.left = Math.min(0, pane.right - 6 - box.right) + 'px';
@@ -2159,13 +2159,13 @@
 		return {
 			room: room,
 			rowHTML: function (row, sp, first) {
-			var attrs = '';
-			var classes = [];
-			if (room.curSet && id(room.curSet.species) === sp.id) classes.push('cur');
-			if (first && state.name) classes.push('hover'); // lets Enter in the name boxes pick it
-			if (classes.length) attrs = ' class="' + classes.join(' ') + '"';
-			// Showdown's own row renderer: same columns, tier, icons and styling.
-			return room.search.renderPokemonRow(sp, 0, 0, '', attrs);
+				var attrs = '';
+				var classes = [];
+				if (room.curSet && id(room.curSet.species) === sp.id) classes.push('cur');
+				if (first && state.name) classes.push('hover'); // lets Enter in the name boxes pick it
+				if (classes.length) attrs = ' class="' + classes.join(' ') + '"';
+				// Showdown's own row renderer: same columns, tier, icons and styling.
+				return room.search.renderPokemonRow(sp, 0, 0, '', attrs);
 			},
 			rows: function (rows) { return rows; },
 			afterSearch: function () {},
@@ -2359,7 +2359,7 @@
 			afterRender: function () { comp.updateSelection(); },
 			// On a narrow screen the list is wider than what's visible.
 			panelWidth: function () {
-				var box = comp.base;
+				var box = view.scroller; // comp.base is already null while the list closes
 				return box.clientWidth < view.root.offsetWidth ? box.clientWidth - 10 : 0;
 			},
 			remount: function () { mountNew(comp); },
