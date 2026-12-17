@@ -1,7 +1,7 @@
 # Showdown Advanced Search (userscript)
 
 Replaces the Pokemon list in Pokemon Showdown's teambuilder with an advanced
-search. Version 0.1.7.
+search. Version 0.1.8.
 
 ## Install (Tampermonkey, Chrome)
 1. Make sure Tampermonkey can run scripts: right-click the Tampermonkey icon >
@@ -39,9 +39,10 @@ Pokemon list now has a search panel on top:
   **Match ALL / Match ANY** sets whether a Pokemon needs every ticked item or
   just one.
 - **Show** (dropdown): Legendary, Mythical, Mega, Can Mega Evolve, NFE, Little
-  Cup, Paradox. Left-click = only show these (tick), any of the ticked ones,
-  right-click = hide them
-  (cross). Chosen ones appear as buttons beside the dropdown; click one to
+  Cup, Paradox. Left-click = only show these (tick), right-click = hide them
+  (cross). The button shows = when Pokemon must be in ALL ticked categories
+  (default) or + for ANY; switch it with Match ALL / Match ANY inside the
+  dropdown. Chosen ones appear as buttons beside the dropdown; click one to
   remove it. Hiding Can Mega Evolve also hides the Mega formes. NFE = middle
   evolution stage, Little Cup = first stage that can still evolve.
 - **Tier**: from / to range, e.g. from "highest" to "UU" = UU or higher.
@@ -57,6 +58,8 @@ Pokemon list now has a search panel on top:
 - Each row (and the base stats box) has a small reset button on the right.
 - **Reset** clears all filters. The count shows how many legal Pokemon match.
 - Click a result (or press Enter in a name box) to put it on the team.
+- A search icon in the top bar (left of the sound icon) shows the script's name
+  and version.
 
 Only Pokemon legal in the team's format are listed (Showdown's own legal list).
 Filters stay while the page is open, so you can add several team members with

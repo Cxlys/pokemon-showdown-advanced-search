@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Showdown Advanced Search
 // @namespace    https://play.pokemonshowdown.com/
-// @version      0.1.7
+// @version      0.1.8
 // @description  Replaces the Pokemon list in Pokemon Showdown's teambuilder with an advanced search: include/exclude filters, match all/any, base stat limits, multi-stat sorting, categories and tier ranges.
 // @match        https://play.pokemonshowdown.com/*
 // @match        https://*.psim.us/*
@@ -34,7 +34,7 @@
 (function () {
 	'use strict';
 
-	var VERSION = '0.1.7';
+	var VERSION = '0.1.8';
 	var LOG = '[Advanced Search]';
 
 	/*********************************************************
@@ -447,7 +447,6 @@
 		'.psas-cat.must{border-color:#3A8A3A;color:#1F6B1F;font-weight:bold}',
 		'.dark .psas-cat.hide{color:#F88}',
 		'.dark .psas-cat.must{color:#8E8}',
-		'.psas-dd-show .psas-mode{display:none}',
 		'.psas-chips{display:inline-flex;flex-wrap:wrap;gap:4px}',
 		'.psas-chip.hide{border-color:#B44;color:#A22}',
 		'.psas-chip.must{border-color:#3A8A3A;color:#1F6B1F;font-weight:bold}',
@@ -496,6 +495,10 @@
 	function ddLabel(key, title) {
 		var g = state[key];
 		var inc = keysWith(g.items, 1), exc = keysWith(g.items, -1);
+		if (key === 'show') {
+			return (g.mode === 'any' ? 'Show (+): Pokemon in ANY ticked category' : 'Show (=): Pokemon in ALL ticked categories') +
+				(inc.length || exc.length ? '. ' + (inc.length ? 'Ticked: ' + inc.join(', ') + '. ' : '') + (exc.length ? 'Hidden: ' + exc.join(', ') + '.' : '') : '');
+		}
 		if (!inc.length && !exc.length) return title + ': any';
 		var parts = [];
 		if (inc.length) parts.push(inc.join(g.mode === 'any' ? ' or ' : ' + '));
@@ -513,7 +516,10 @@
 		var total = inc.length + exc.length;
 		// The buttons have a fixed width (the owner, 17 Dec 2026: rows must not wrap),
 		// so keep the text short; the hover title has the full list.
-		if (key === 'show' || !total) return esc(title);
+		// Show: the button is just the match mode, "=" for ALL, "+" for ANY
+		// (the owner, 17 Dec 2026); the chips beside it list the choices.
+		if (key === 'show') return g.mode === 'any' ? '<i class="fa fa-plus"></i>' : '=';
+		if (!total) return esc(title);
 		if (key === 'types') {
 			// 3+ types that must ALL match is impossible (a Pokemon has at most 2),
 			// so show the "???" type icon then; otherwise a count.
@@ -642,8 +648,6 @@
 		return '<button type="button" class="button psas-rowreset" data-reset="' + kind + '" title="Reset this row"><i class="fa fa-undo"></i></button>';
 	}
 
-	// Short chip names so more fit on the one line.
-	var CHIP_NAMES = { 'Legendary': 'Legend', 'Mythical': 'Myth', 'Can Mega Evolve': 'Can Mega', 'Little Cup': 'LC' };
 	function chipsHTML() {
 		var buf = '';
 		for (var c = 0; c < CATEGORIES.length; c++) {
@@ -651,7 +655,7 @@
 			if (!v) continue;
 			buf += '<button type="button" class="button psas-chip' + catClass(v) + '" data-v="' + esc(label) + '" title="' +
 				(v === 1 ? 'Only showing: ' : 'Hiding: ') + esc(label) + ' (click to remove)">' +
-				(v === 1 ? '\u2713 ' : '\u2717 ') + esc(CHIP_NAMES[label] || label) + '</button>';
+				(v === 1 ? '\u2713 ' : '\u2717 ') + esc(label) + '</button>';
 		}
 		return buf + '<button type="button" class="button psas-chipmore" style="display:none" title="More: open the Show list"></button>';
 	}
@@ -672,7 +676,7 @@
 	}
 	// Copy the Show dropdown (labels) into state.cats (keys) for the engine.
 	function syncCats() {
-		state.catMode = 'any'; // a Pokemon in any ticked category is shown (the owner, 17 Dec 2026)
+		state.catMode = state.show.mode; // ALL (default) or ANY of the ticked categories
 		state.cats = {};
 		for (var c = 0; c < CATEGORIES.length; c++) {
 			var v = state.show.items[CATEGORIES[c][1]];
@@ -1161,6 +1165,43 @@
 		return window.BattlePokedex && window.BattleTeambuilderTable && window.BattleMovedex && window.DexSearch;
 	}
 
+	/*********************************************************
+	 * Top bar button: search icon left of the sound icon, showing the
+	 * project name and version (the owner, 17 Dec 2026).
+	 *********************************************************/
+
+	function installTopbar() {
+		var TB = window.Topbar, P = window.Popup;
+		if (!window.app || !app.topbar || !TB || !P) return false;
+		if (TB.prototype.psasInfo) return true;
+		var InfoPopup = P.extend({
+			initialize: function () {
+				this.$el.html('<p><strong>Showdown Advanced Search</strong></p>' +
+					'<p>Version ' + esc(VERSION) + '</p>' +
+					'<p><small>Adds an advanced Pok\u00e9mon search to the teambuilder.</small></p>').css('min-width', 160);
+			},
+		});
+		TB.prototype.psasInfo = function () {
+			app.addPopup(InfoPopup);
+		};
+		var origUpdate = TB.prototype.updateUserbar;
+		TB.prototype.updateUserbar = function () {
+			var ret = origUpdate.apply(this, arguments);
+			addTopbarButton(this);
+			return ret;
+		};
+		addTopbarButton(app.topbar);
+		return true;
+	}
+	function addTopbarButton(topbar) {
+		if (!topbar || !topbar.$userbar || topbar.$userbar.find('button[name=psasInfo]').length) return;
+		var sound = topbar.$userbar.find('button[name=openSounds]');
+		var btn = '<button class="icon button" name="psasInfo" title="Showdown Advanced Search ' + esc(VERSION) +
+			'" aria-label="Showdown Advanced Search"><i class="fa fa-search"></i></button> ';
+		if (sound.length) sound.before(btn);
+		else topbar.$userbar.append(' ' + btn);
+	}
+
 	function install() {
 		var TR = window.TeambuilderRoom, BS = window.BattleSearch;
 		if (!TR || !BS || !TR.prototype.updateChart || TR.prototype.updateChart.psas) return false;
@@ -1238,6 +1279,13 @@
 		defaultState: defaultState,
 		lastSearchMs: function () { return view && view.lastMs; },
 	};
+
+	if (!installTopbar()) {
+		var tbTries = 0;
+		var tbTimer = setInterval(function () {
+			if (installTopbar() || ++tbTries > 240) clearInterval(tbTimer);
+		}, 500);
+	}
 
 	if (!install()) {
 		var tries = 0;
