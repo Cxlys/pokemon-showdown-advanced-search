@@ -795,18 +795,25 @@
 		'.psas-stats{display:flex;flex-direction:column;gap:1px}',
 		'.psas-srow{display:flex;align-items:center;gap:4px;height:18px}',
 		'.psas-slbl{flex:0 0 26px;font-size:8pt;font-weight:bold}',
-		'.psas-sval{flex:0 0 52px;font-size:8pt;text-align:right;color:#888;cursor:pointer;white-space:nowrap}',
+		'.psas-sval{flex:0 0 54px;font-size:8pt;text-align:right;color:#888;cursor:pointer;white-space:nowrap}',
 		'.psas-sval.on{color:inherit;font-weight:bold}',
-		'.psas-dual{position:relative;flex:1;min-width:60px;height:16px}',
-		'.psas-dual::before{content:"";position:absolute;left:5px;right:5px;top:7px;height:2px;border-radius:1px;background:#AAA}',
-		'.psas-dfill{position:absolute;top:6px;height:4px;border-radius:2px;background:#4A7BB5}',
-		'.psas-dual input{position:absolute;left:0;top:0;width:100%;height:16px;margin:0;padding:0;background:none;pointer-events:none;-webkit-appearance:none;appearance:none;outline:none}',
-		'.psas-dual input.top{z-index:3}',
-		'.psas-dual input::-webkit-slider-runnable-track{height:16px;background:transparent;border:0}',
-		'.psas-dual input::-moz-range-track{height:16px;background:transparent;border:0}',
-		'.psas-dual input::-webkit-slider-thumb{-webkit-appearance:none;pointer-events:auto;width:12px;height:12px;margin-top:2px;border-radius:50%;border:1px solid #FFF;background:#4A7BB5;box-shadow:0 0 1px #000;cursor:pointer}',
-		'.psas-dual input::-moz-range-thumb{pointer-events:auto;width:10px;height:10px;border-radius:50%;border:1px solid #FFF;background:#4A7BB5;box-shadow:0 0 1px #000;cursor:pointer}',
-		'.psas-srow .psas-sort{flex:none;padding:0 3px;font-size:8pt;line-height:14px}',
+		// --r is half a thumb's width: the track, fill and thumbs all use it, so
+		// they line up. Selectors are long to beat Showdown's own slider styles
+		// (including its :hover/:focus ones).
+		'.psas-dual{--r:6px;position:relative;flex:1;min-width:60px;height:16px}',
+		'.psas-dual::before{content:"";position:absolute;left:var(--r);right:var(--r);top:50%;margin-top:-1px;height:2px;border-radius:1px;background:#AAA}',
+		'.dark .psas-dual::before{background:#777}',
+		'.psas-dfill{position:absolute;top:50%;margin-top:-2px;height:4px;border-radius:2px;background:#4A7BB5}',
+		'.psas-root .psas-dual input[type=range]{position:absolute;left:0;top:0;width:100%;height:100%;margin:0;padding:0;background:none;pointer-events:none;-webkit-appearance:none;-moz-appearance:none;appearance:none;outline:none}',
+		'.psas-root .psas-dual input.top{z-index:3}',
+		'.psas-root .psas-dual input[type=range]::-webkit-slider-runnable-track{width:100%;height:100%;background:none;border:0;box-shadow:none}',
+		'.psas-root .psas-dual input[type=range]::-moz-range-track{height:100%;background:none;border:0;box-shadow:none}',
+		// The circle is drawn as a background, so the thumb can be bigger than it looks on phones.
+		'.psas-root .psas-dual input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;box-sizing:border-box;pointer-events:auto;width:calc(2 * var(--r));height:100%;margin:0;border:0;border-radius:0;box-shadow:none;background:radial-gradient(circle,#4A7BB5 4.5px,#FFF 5px,#FFF 5.5px,rgba(0,0,0,.35) 6px,transparent 6.5px);cursor:grab}',
+		'.psas-root .psas-dual input[type=range]::-moz-range-thumb{box-sizing:border-box;pointer-events:auto;width:calc(2 * var(--r));height:100%;border:0;border-radius:0;box-shadow:none;background:radial-gradient(circle,#4A7BB5 4.5px,#FFF 5px,#FFF 5.5px,rgba(0,0,0,.35) 6px,transparent 6.5px);cursor:grab}',
+		'.psas-root .psas-dual input[type=range]:hover::-webkit-slider-thumb,.psas-root .psas-dual input[type=range]:focus::-webkit-slider-thumb{background:radial-gradient(circle,#2F5F99 4.5px,#FFF 5px,#FFF 5.5px,rgba(0,0,0,.6) 6px,transparent 6.5px)}',
+		'.psas-root .psas-dual input[type=range]:active::-webkit-slider-thumb{cursor:grabbing}',
+		'.psas-srow .psas-sort{flex:none;box-sizing:border-box;width:18px;padding:0;text-align:center;font-size:8pt;line-height:14px}',
 		'.psas-cols{display:flex;align-items:stretch;gap:8px}',
 		'.psas-main{flex:1;min-width:0}',
 		'.psas-statbox{position:relative;flex:0 0 206px;min-height:70px;border-left:1px solid #BBB;padding-left:8px}',
@@ -817,7 +824,11 @@
 		'.psas-narrow .psas-cols{flex-direction:column;gap:6px}',
 		'.psas-narrow .psas-statbox{flex:none;min-height:0;border-left:0;border-top:1px solid #BBB;padding:6px 0 0 0}',
 		'.dark .psas-narrow .psas-statbox{border-color:#555}',
-		'.psas-narrow .psas-statbox-in{position:static}',
+		// Bigger slider thumbs and rows, easier to grab with a finger.
+		'.psas-narrow .psas-dual{--r:14px;height:28px}',
+		'.psas-narrow .psas-srow{height:28px;gap:6px}',
+		'.psas-narrow .psas-srow .psas-sort{width:30px;padding:3px 0}',
+		'.psas-narrow .psas-sval{line-height:28px}',
 		// Tabs on the first line; count and buttons on the second.
 		'.psas-narrow .psas-tabs{flex-wrap:wrap}',
 		'.psas-narrow .psas-spacer-tabs{flex:0 0 100%;height:0}',
@@ -929,16 +940,21 @@
 	}
 	function fillStyle(rg) {
 		var span = (rg.max - rg.min) || 1;
-		// 5px inset matches the thumb's half-width, so the bar sits under the thumbs.
-		return 'left:calc(5px + (100% - 10px) * ' + ((rg.lo - rg.min) / span) + ');' +
-			'right:calc(5px + (100% - 10px) * ' + ((rg.max - rg.hi) / span) + ')';
+		// Inset by half a thumb (--r), so the bar ends under the middle of the thumbs.
+		return 'left:calc(var(--r) + (100% - 2 * var(--r)) * ' + ((rg.lo - rg.min) / span) + ');' +
+			'right:calc(var(--r) + (100% - 2 * var(--r)) * ' + ((rg.max - rg.hi) / span) + ')';
+	}
+	// Where the thumbs overlap, the one with more room to move goes on top: the
+	// low one in the upper half, the high one in the lower half.
+	function lowOnTop(lo, rg) {
+		return lo > (rg.min + rg.max) / 2;
 	}
 	function statRowHTML(ctx, stat) {
 		var rg = statRange(ctx, stat), so = state.statSort[stat] || 0;
 		var buf = '<div class="psas-srow" data-stat="' + stat + '">';
 		buf += '<span class="psas-slbl">' + statLabel(stat, ctx.gen) + '</span>';
 		buf += '<span class="psas-dual"><span class="psas-dfill" style="' + fillStyle(rg) + '"></span>';
-		buf += '<input type="range" class="psas-rlo' + (rg.lo >= rg.max ? ' top' : '') + '" min="' + rg.min + '" max="' + rg.max + '" step="1" value="' + rg.lo + '" aria-label="' + statLabel(stat, ctx.gen) + ' minimum" />';
+		buf += '<input type="range" class="psas-rlo' + (lowOnTop(rg.lo, rg) ? ' top' : '') + '" min="' + rg.min + '" max="' + rg.max + '" step="1" value="' + rg.lo + '" aria-label="' + statLabel(stat, ctx.gen) + ' minimum" />';
 		buf += '<input type="range" class="psas-rhi" min="' + rg.min + '" max="' + rg.max + '" step="1" value="' + rg.hi + '" aria-label="' + statLabel(stat, ctx.gen) + ' maximum" />';
 		buf += '</span>';
 		buf += '<span class="psas-sval' + (rg.on ? ' on' : '') + '" title="Click to clear">' + rg.lo + '\u2013' + rg.hi + '</span>';
@@ -981,15 +997,13 @@
 		var nlo = lo <= lim[0] ? null : lo, nhi = hi >= lim[1] ? null : hi;
 		if (nlo === null && nhi === null) delete state.ranges[stat];
 		else state.ranges[stat] = [nlo, nhi];
-		// When both thumbs sit at the top, the low one must be on top to move.
-		loIn.classList.toggle('top', lo >= lim[1]);
 		var rg = statRange(view.ctx, stat);
+		loIn.classList.toggle('top', lowOnTop(rg.lo, rg));
 		row.querySelector('.psas-dfill').setAttribute('style', fillStyle(rg));
 		var val = row.querySelector('.psas-sval');
 		val.textContent = rg.lo + '\u2013' + rg.hi;
 		val.classList.toggle('on', rg.on);
 	}
-
 
 	function tierOptions(ctx, selected, anyLabel) {
 		var buf = '<option value="">' + anyLabel + '</option>';
