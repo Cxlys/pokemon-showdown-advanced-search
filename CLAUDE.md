@@ -106,9 +106,10 @@ Filter UI (visual builder now; a Scryfall-style typed syntax is a maybe-later):
   Paradox. As of v0.1.3 it is a dropdown like the others: left-click = must
   be, right-click = hide. Chosen categories appear as removable buttons
   beside the dropdown. Hiding Can Mega Evolve also hides Mega formes.
-  v0.1.7: ticked categories match ANY (no ALL/ANY toggle; dropdown hint
-  says "show only these"); crossed ones always hide. Chips use short names,
-  with a "+N" button when they don't fit.
+  v0.1.8: Show has a Match ALL/ANY toggle, default ALL; the Show button
+  shows "=" for ALL and a plus icon for ANY, with hover text explaining the
+  mode. Dropdown hint says "show only these". Crossed categories always
+  hide. Chips use full category names, with a "+N" button for overflow.
 - Sort control on each stat row (confirmed): cycles off -> up arrow (highest
   first) -> down arrow (lowest first). A stat can be sorted with no filter
   value (e.g. Spe >= 100 sorted by Spe, or just sort by SpA). Several sorted
@@ -124,6 +125,9 @@ Filter UI (visual builder now; a Scryfall-style typed syntax is a maybe-later):
   (teambuilder-tables.js), not pokedex.js; reuse `BattlePokemonSearch`'s
   format handling where possible.
 - Reset button that clears all filters, plus per-row reset buttons (v0.1.7).
+- Top bar button (v0.1.8): fa-search icon left of the sound icon. Opens a
+  native Showdown Popup showing "Showdown Advanced Search" and the version
+  from the `VERSION` constant.
 - Match count showing how many Pokemon match.
 - Later, with the syntax tab: "export to syntax" turns the current filters
   into a syntax string, so a search can be saved and reused by pasting it.
@@ -173,7 +177,7 @@ Filter UI (visual builder now; a Scryfall-style typed syntax is a maybe-later):
 - v0.1.3 userscript in `src/`, merged into `main` (merge commit 579e65f).
   All feature branches are merged and deleted; only `main` remains.
   Install steps in `src/README.md`.
-- `feature/layout-polish` is checked out at v0.1.7 (8c8cf2e), not merged
+- `feature/layout-polish` is checked out at v0.1.8 (74c210a), not merged
   into `main` yet.
 - Research notes live in `research/`.
 
