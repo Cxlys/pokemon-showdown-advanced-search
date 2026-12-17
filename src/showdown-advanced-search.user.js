@@ -883,6 +883,14 @@
 
 	var CSS = [
 		'.psas-dexlist{list-style:none;margin:0;padding:0}',
+		// New client on a narrow screen: the rows are wider than the list and scroll
+		// sideways; the panel stays put (fitWidth keeps it to the visible width).
+		'.psas-dexlist .psas-root .psas-tabs,.psas-dexlist .psas-root .psas-panel{position:-webkit-sticky;position:sticky;left:0}',
+		'.psas-dexlist .psas-panel{z-index:1}',
+		'.psas-dexlist .psas-tabs{z-index:2}',
+		// Import/Export view: leave room for Showdown's Close button, top right.
+		'.closesearch+.psas-dexlist .psas-root{padding-top:30px}',
+		'.psas-dexlist .psas-statbox-head b{color:inherit;text-decoration:none}',
 		'.psas-root{position:relative;padding:4px 0 0 0;-webkit-text-size-adjust:100%;-moz-text-size-adjust:none;text-size-adjust:100%}',
 		'.psas-panel{margin:0 5px 6px 5px;padding:6px 8px;border:1px solid #AAA;border-radius:4px;background:rgba(255,255,255,.55);font-size:9pt}',
 		'.dark .psas-panel{background:rgba(30,30,30,.6);border-color:#555}',
@@ -1468,15 +1476,14 @@
 		else items[value] = want;
 	}
 
-	function rowHTML(row, first) {
+	function rowHTML(row, first, index) {
 		if (row[0] === 'header') return '<li class="result"><h3>' + esc(row[1]) + '</h3></li>';
 		var sp = view.ctx.species[row[1]];
 		if (view.comp) {
 			// New client: its own row renderer. Its list handles the click (adds
-			// the Pokemon) because our panel sits inside that list.
-			var html = view.comp.renderPokemonRowHTML(0, sp.id, 0, 0);
-			if (first && state.name) html = html.replace('<li class="result"', '<li class="result hover"');
-			return html;
+			// the Pokemon) because our panel sits inside that list. The row number
+			// lets it mark the row the arrow keys are on.
+			return view.comp.renderPokemonRowHTML(index, row[1], 0, 0);
 		}
 		var room = view.room;
 		var attrs = '';
@@ -1521,7 +1528,7 @@
 		var ul = view.root.querySelector('.psas-results');
 		var end = Math.min(view.rows.length, view.rendered + CHUNK);
 		var buf = '';
-		for (var i = view.rendered; i < end; i++) buf += rowHTML(view.rows[i], i === view.firstPokemon);
+		for (var i = view.rendered; i < end; i++) buf += rowHTML(view.rows[i], i === view.firstPokemon, i);
 		ul.insertAdjacentHTML('beforeend', buf);
 		view.rendered = end;
 	}
@@ -1570,20 +1577,27 @@
 		}
 		var res = runQuery(view.ctx, q);
 		view.rows = res.rows;
+		if (view.comp) {
+			// Like the site's own list: the slot's current Pokemon goes on top until
+			// a name is typed, so Enter or Tab in its box keeps that Pokemon.
+			var own = view.comp.props.search;
+			var named = own.query || (state.tab === 'advanced' && state.name);
+			if (!named && own.prependResults) view.rows = own.prependResults.concat(res.rows);
+		}
 		view.rendered = 0;
 		view.firstPokemon = -1;
-		for (var i = 0; i < res.rows.length; i++) if (res.rows[i][0] === 'pokemon') { view.firstPokemon = i; break; }
+		for (var i = 0; i < view.rows.length; i++) if (view.rows[i][0] === 'pokemon') { view.firstPokemon = i; break; }
 		if (view.comp) {
 			// New client: Enter in its search box picks search.results[selection],
 			// so give it our list (same ['pokemon', id] / ['header', name] rows).
-			var ds = view.comp.props.search;
-			ds.results = res.rows.slice();
-			ds.selection = Math.max(0, view.firstPokemon);
+			giveResults();
+			view.comp.updateCurrentSet();
 		}
 		var ul = view.root.querySelector('.psas-results');
 		ul.innerHTML = sortRowHTML() + (res.count ? '' : '<li class="psas-empty">No Pok\u00e9mon match these filters.</li>');
 		renderMore();
 		fillVisible();
+		if (view.comp) view.comp.updateSelection();
 		var total = Object.keys(view.ctx.legal).length;
 		var countEl = view.root.querySelector('.psas-count');
 		countEl.classList.toggle('ignored', !!ignored); // smaller, so the row never wraps
@@ -2071,6 +2085,19 @@
 		}
 	}, true);
 
+	// Escape closes an open dropdown or popup wherever the focus is. (Clicking an
+	// item takes the focus out of the panel, and the new client then treats
+	// Escape as "close the whole editor".)
+	window.addEventListener('keydown', function (e) {
+		if (e.key !== 'Escape' || !view || !document.contains(view.root)) return;
+		var pops = view.root.querySelectorAll('.psas-infopop');
+		if (!view.openDD && !pops.length) return;
+		closeDropdown();
+		for (var i = 0; i < pops.length; i++) pops[i].parentNode.removeChild(pops[i]);
+		e.preventDefault();
+		e.stopImmediatePropagation();
+	}, true);
+
 	/*********************************************************
 	 * 5. Hooks into Showdown's teambuilder
 	 *********************************************************/
@@ -2111,15 +2138,16 @@
 		// The window width counts too: under 640px the box is always 640px wide
 		// and Showdown scales it to fit.
 		var lastW = '';
+		var box = view.scroller || el;
 		var onResize = function () {
 			if (!view || view.el !== el) return;
-			var w = el.clientWidth + '/' + window.innerWidth;
+			var w = box.clientWidth + '/' + window.innerWidth;
 			if (w === lastW) return;
 			lastW = w;
 			fitWidth();
 		};
 		var ro = null;
-		if (window.ResizeObserver) { ro = new ResizeObserver(onResize); ro.observe(el); }
+		if (window.ResizeObserver) { ro = new ResizeObserver(onResize); ro.observe(box); }
 		window.addEventListener('resize', onResize);
 		bound = { el: el, scroll: onScroll, resize: onResize, ro: ro };
 	}
@@ -2161,9 +2189,11 @@
 		// results keep Showdown's own size.
 		var scale = view.root.offsetWidth ? view.root.getBoundingClientRect().width / view.root.offsetWidth : 1;
 		var zoom = phone && scale > 0 && scale < 0.99 ? String(1 / scale) : '';
+		// New client on a narrow screen: the list is wider than what's visible.
+		var cap = view.comp && view.scroller.clientWidth < view.root.offsetWidth ? view.scroller.clientWidth - 10 : 0;
 		var els = view.root.querySelectorAll('.psas-tabs, .psas-panel');
 		for (var i = 0; i < els.length; i++) {
-			els[i].style.maxWidth = !phone && w > 300 ? w + 'px' : '';
+			els[i].style.maxWidth = cap ? cap + 'px' : !phone && w > 300 ? w + 'px' : '';
 			els[i].style.zoom = zoom;
 		}
 		var panelW = view.root.querySelector('.psas-panel').getBoundingClientRect().width;
@@ -2239,6 +2269,20 @@
 			view = null;
 		}
 	}
+	function giveResults() {
+		var search = view.comp.props.search;
+		search.results = view.given = view.rows.slice();
+		search.selection = Math.max(0, view.firstPokemon);
+	}
+	// Arrow keys in Showdown's boxes: bring the chosen row into view. (Its own
+	// version assumes the list starts at the very top, where our panel is.)
+	function scrollToSelection(comp) {
+		var sel = comp.props.search.selection;
+		while (view.rendered <= sel && view.rendered < view.rows.length) renderMore();
+		comp.updateSelection();
+		var li = view.root.querySelector('.psas-results li.result[value="' + sel + '"]');
+		if (li) li.scrollIntoView({ block: 'nearest' });
+	}
 	// Called instead of PSSearchResults.updateDOM for the Pokemon list.
 	function showNewChart(comp) {
 		var search = comp.props.search;
@@ -2259,10 +2303,10 @@
 			var nameBox = view.root.querySelector('.psas-name');
 			if (nameBox) nameBox.value = nativeVal;
 			runSearch();
-		} else if (search.results !== null && view.rows && search.results.length !== view.rows.length) {
-			// Showdown recomputed its own results (e.g. after a filter change); put ours back.
-			search.results = view.rows.slice();
-			search.selection = Math.max(0, view.firstPokemon);
+		} else if (search.results !== view.given) {
+			// Showdown recomputed its own results (another slot, or a change to the
+			// set); put ours back, with the right Pokemon marked.
+			runSearch();
 		}
 	}
 	function installNew() {
@@ -2285,6 +2329,11 @@
 		};
 		updateDOM.psas = true;
 		PSR.prototype.updateDOM = updateDOM;
+		var origScrollSelected = PSR.prototype.scrollSelectedResult;
+		PSR.prototype.scrollSelectedResult = function () {
+			if (view && view.comp === this && view.rows) return scrollToSelection(this);
+			return origScrollSelected.apply(this, arguments);
+		};
 		console.log(LOG, 'v' + VERSION + ' installed (new client)');
 		return true;
 	}
