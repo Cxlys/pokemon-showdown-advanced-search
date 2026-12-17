@@ -63,11 +63,13 @@ Filter UI (visual builder now; a Scryfall-style typed syntax is a maybe-later):
 ### Confirmed additions
 - Per-dropdown match ALL / match ANY toggle (confirmed by the owner, 17 Dec 2026).
   Gives OR without a query language.
-- Tri-state items in each dropdown (NOT per item), confirmed by the owner
-  17 Dec 2026: include / exclude / ignore, e.g. has Trick Room but not
-  Tailwind. Interaction CONFIRMED: single click cycles off -> include
-  (tick) -> exclude (red cross) -> off; right-click jumps straight to
-  exclude. (Not double-click: it flickers through include first.)
+- Include / exclude per item in the Types, Abilities and Moves dropdowns
+  (NOT per item), e.g. has Trick Room but not Tailwind. Interaction (the owner,
+  17 Dec 2026, as of v0.1.1): left-click includes (tick), right-click
+  excludes (red cross). No cycling: clicking again the same way clears the
+  item. Enter in a dropdown's search box includes the top match.
+- Layout (v0.1.1): Name has its own row; the Types / Abilities / Moves
+  dropdowns sit on a "Filters" row.
 - Two tabs/headers at the top of the search panel: "Advanced search" (the
   visual filter builder, built now) and "Syntax search" (Scryfall-style typed
   query). Syntax tab is a placeholder only for now; implement it later on
@@ -143,7 +145,8 @@ Filter UI (visual builder now; a Scryfall-style typed syntax is a maybe-later):
   it. Only one thread works on a feature branch at a time (shared folder).
 
 ## Current state
-- v0.1.0 userscript in `src/` on branch `feature/advanced-search-v1`.
+- v0.1.1 userscript in `src/` on branch `feature/advanced-search-v1`
+  (commit 4b2a5dc).
   Install steps in `src/README.md`.
 - Research notes live in `research/`.
 
