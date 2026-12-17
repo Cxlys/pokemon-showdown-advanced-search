@@ -1,7 +1,8 @@
 # Showdown Advanced Search (userscript)
 
 Replaces the Pokemon list in Pokemon Showdown's teambuilder with an advanced
-search. Version 1.0.3.
+search. Version 1.1.1. Works on both the
+current Showdown client and the new one (the Settings switch or /beta).
 
 ## Install (Tampermonkey, Chrome)
 1. Make sure Tampermonkey can run scripts: right-click the Tampermonkey icon >
@@ -93,7 +94,8 @@ the Show list and work in the Syntax tab as `is:weather` (names with spaces in
 quotes, e.g. `is:"speed control"`, or with dashes, `is:speed-control`; the
 full name is needed). Settings are saved
 in this browser (localStorage), so they stay after closing the tab. Click a flag's
-query in the list to copy it, even when it is too long to show in full. To change
+query in the list to copy it, even when it is too long to show in full. On the new
+client, Settings can also hide Showdown's own search box above the list. To change
 a flag, add it again with the same name: you get a warning, and Add (or Enter)
 a second time replaces it.
 

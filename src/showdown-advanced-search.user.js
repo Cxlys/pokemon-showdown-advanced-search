@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Showdown Advanced Search
 // @namespace    https://play.pokemonshowdown.com/
-// @version      1.0.3
+// @version      1.1.1
 // @description  Replaces the Pokemon list in Pokemon Showdown's teambuilder with an advanced search: include/exclude filters, match all/any, base stat limits, multi-stat sorting, categories, tier ranges and a typed syntax search.
 // @match        https://play.pokemonshowdown.com/*
 // @match        https://*.psim.us/*
@@ -31,12 +31,14 @@
  *   3. Filter engine (pure: context + query -> rows), and 3b. the Syntax
  *      search parser, which feeds the same engine.
  *   4. UI: panel HTML, events, results rendering
- *   5. Hooks into Showdown's teambuilder
+ *   5. Hooks into Showdown's teambuilder: shared parts, then one
+ *      self-contained adapter per client (5a old client, 5b new client),
+ *      picked once at startup by installAny().
  */
 (function () {
 	'use strict';
 
-	var VERSION = '1.0.3';
+	var VERSION = '1.1.1';
 	var LOG = '[Advanced Search]';
 
 	/*********************************************************
@@ -89,11 +91,13 @@
 		if (!Array.isArray(st.hidden)) st.hidden = [];
 		if (!Array.isArray(st.custom)) st.custom = [];
 		st.custom = st.custom.filter(function (f) { return f && typeof f.name === 'string' && typeof f.query === 'string'; });
+		// New client only: show Showdown's own search box above the list (default on).
+		st.nativeBox = st.nativeBox !== false;
 		return st;
 	}
 	var settings = loadSettings();
 	function saveSettings() {
-		try { window.localStorage.setItem(SETTINGS_KEY, JSON.stringify({ hidden: settings.hidden, custom: settings.custom })); } catch (err) {}
+		try { window.localStorage.setItem(SETTINGS_KEY, JSON.stringify({ hidden: settings.hidden, custom: settings.custom, nativeBox: settings.nativeBox })); } catch (err) {}
 	}
 	function customKey(name) { return 'my:' + id(name); }
 	// A flag name compared word by word: case, and spaces vs dashes, don't matter.
@@ -882,6 +886,15 @@
 	 *********************************************************/
 
 	var CSS = [
+		'.psas-dexlist{list-style:none;margin:0;padding:0}',
+		// New client on a narrow screen: the rows are wider than the list and scroll
+		// sideways; the panel stays put (fitWidth keeps it to the visible width).
+		'.psas-dexlist .psas-root .psas-tabs,.psas-dexlist .psas-root .psas-panel{position:-webkit-sticky;position:sticky;left:0}',
+		'.psas-dexlist .psas-panel{z-index:1}',
+		'.psas-dexlist .psas-tabs{z-index:2}',
+		// Import/Export view: leave room for Showdown's Close button, top right.
+		'.closesearch+.psas-dexlist .psas-root{padding-top:30px}',
+		'.psas-dexlist .psas-statbox-head b{color:inherit;text-decoration:none}',
 		'.psas-root{position:relative;padding:4px 0 0 0;-webkit-text-size-adjust:100%;-moz-text-size-adjust:none;text-size-adjust:100%}',
 		'.psas-panel{margin:0 5px 6px 5px;padding:6px 8px;border:1px solid #AAA;border-radius:4px;background:rgba(255,255,255,.55);font-size:9pt}',
 		'.dark .psas-panel{background:rgba(30,30,30,.6);border-color:#555}',
@@ -1050,7 +1063,7 @@
 	}
 
 	// The mounted panel. One at a time (the teambuilder shows one results area).
-	var view = null; // { room, el, root, ctx, rows, rendered, openDD }
+	var view = null; // { client, el, scroller, root, ctx, rows, rendered, openDD }
 
 	function statLabel(stat, gen) {
 		if (gen === 1 && stat === 'spa') return 'Spc';
@@ -1432,7 +1445,7 @@
 		dd.appendChild(pop);
 		view.openDD = dd;
 		// Keep the popup inside the results pane (it scrolls sideways otherwise).
-		var pane = view.el.getBoundingClientRect();
+		var pane = view.scroller.getBoundingClientRect();
 		var box = pop.getBoundingClientRect();
 		if (box.right > pane.right - 6) {
 			pop.style.left = Math.min(0, pane.right - 6 - box.right) + 'px';
@@ -1467,17 +1480,9 @@
 		else items[value] = want;
 	}
 
-	function rowHTML(row, first) {
+	function rowHTML(row, first, index) {
 		if (row[0] === 'header') return '<li class="result"><h3>' + esc(row[1]) + '</h3></li>';
-		var room = view.room;
-		var sp = view.ctx.species[row[1]];
-		var attrs = '';
-		var classes = [];
-		if (room.curSet && id(room.curSet.species) === sp.id) classes.push('cur');
-		if (first && state.name) classes.push('hover'); // lets Enter in the name boxes pick it
-		if (classes.length) attrs = ' class="' + classes.join(' ') + '"';
-		// Showdown's own row renderer: same columns, tier, icons and styling.
-		return room.search.renderPokemonRow(sp, 0, 0, '', attrs);
+		return view.client.rowHTML(row, view.ctx.species[row[1]], first, index);
 	}
 
 	// Column headers like Showdown's own list. Click: sort (stats highest first,
@@ -1513,7 +1518,7 @@
 		var ul = view.root.querySelector('.psas-results');
 		var end = Math.min(view.rows.length, view.rendered + CHUNK);
 		var buf = '';
-		for (var i = view.rendered; i < end; i++) buf += rowHTML(view.rows[i], i === view.firstPokemon);
+		for (var i = view.rendered; i < end; i++) buf += rowHTML(view.rows[i], i === view.firstPokemon, i);
 		ul.insertAdjacentHTML('beforeend', buf);
 		view.rendered = end;
 	}
@@ -1522,12 +1527,12 @@
 	// under 640px) Showdown scrolls the whole teambuilder room instead, so the
 	// box grows with its content and its own scroll position never changes.
 	function listScrolls() {
-		var oy = window.getComputedStyle ? getComputedStyle(view.el).overflowY : 'scroll';
+		var oy = window.getComputedStyle ? getComputedStyle(view.scroller).overflowY : 'scroll';
 		return oy === 'scroll' || oy === 'auto';
 	}
 	// Is the end of the rendered list within ~600px of the visible area?
 	function nearEnd() {
-		var el = view.el;
+		var el = view.scroller;
 		if (listScrolls()) return el.scrollTop + el.clientHeight > el.scrollHeight - 600;
 		var ul = view.root.querySelector('.psas-results');
 		return ul.getBoundingClientRect().bottom < (window.innerHeight || 800) + 600;
@@ -1561,14 +1566,16 @@
 			ignored = parsed.errors.length;
 		}
 		var res = runQuery(view.ctx, q);
-		view.rows = res.rows;
+		view.rows = view.client.rows(res.rows);
 		view.rendered = 0;
 		view.firstPokemon = -1;
-		for (var i = 0; i < res.rows.length; i++) if (res.rows[i][0] === 'pokemon') { view.firstPokemon = i; break; }
+		for (var i = 0; i < view.rows.length; i++) if (view.rows[i][0] === 'pokemon') { view.firstPokemon = i; break; }
+		view.client.afterSearch();
 		var ul = view.root.querySelector('.psas-results');
 		ul.innerHTML = sortRowHTML() + (res.count ? '' : '<li class="psas-empty">No Pok\u00e9mon match these filters.</li>');
 		renderMore();
 		fillVisible();
+		view.client.afterRender();
 		var total = Object.keys(view.ctx.legal).length;
 		var countEl = view.root.querySelector('.psas-count');
 		countEl.classList.toggle('ignored', !!ignored); // smaller, so the row never wraps
@@ -1659,7 +1666,13 @@
 	// Settings (collapsed until opened): which built-in Show flags appear, and
 	// the user's own flags made from a syntax query.
 	function settingsBodyHTML() {
-		var buf = '<div class="psas-sethead">Built-in Show flags</div><div class="psas-setflags">';
+		var buf = '';
+		// Only clients that have their own search box above the list offer this.
+		if (view && view.client.nativeBox) {
+			buf += '<div class="psas-sethead">Showdown</div><div class="psas-setflags"><label><input type="checkbox" class="psas-setnative"' +
+				(settings.nativeBox ? ' checked' : '') + ' /> Showdown\'s own search box above the list</label></div>';
+		}
+		buf += '<div class="psas-sethead">Built-in Show flags</div><div class="psas-setflags">';
 		for (var c = 0; c < CATEGORIES.length; c++) {
 			var k = CATEGORIES[c][0];
 			buf += '<label><input type="checkbox" class="psas-setflag" data-k="' + k + '"' + (settings.hidden.indexOf(k) < 0 ? ' checked' : '') + ' /> ' + esc(CATEGORIES[c][1]) + '</label>';
@@ -1952,6 +1965,12 @@
 				runSearch();
 				return;
 			}
+			if (t.classList.contains('psas-setnative')) {
+				settings.nativeBox = t.checked;
+				saveSettings();
+				if (view) view.client.nativeBox();
+				return;
+			}
 			if (t.classList.contains('psas-setflag')) {
 				var fk = t.getAttribute('data-k'), at = settings.hidden.indexOf(fk);
 				if (t.checked && at >= 0) settings.hidden.splice(at, 1);
@@ -2056,19 +2075,24 @@
 		}
 	}, true);
 
+	// Escape closes an open dropdown or popup wherever the focus is. (Clicking an
+	// item takes the focus out of the panel, and the new client then treats
+	// Escape as "close the whole editor".)
+	window.addEventListener('keydown', function (e) {
+		if (e.key !== 'Escape' || !view || !document.contains(view.root)) return;
+		var pops = view.root.querySelectorAll('.psas-infopop');
+		if (!view.openDD && !pops.length) return;
+		closeDropdown();
+		for (var i = 0; i < pops.length; i++) pops[i].parentNode.removeChild(pops[i]);
+		e.preventDefault();
+		e.stopImmediatePropagation();
+	}, true);
+
 	/*********************************************************
 	 * 5. Hooks into Showdown's teambuilder
 	 *********************************************************/
 
-	function prepareEngine(room) {
-		var format = (room.curTeam && room.curTeam.format) || 'gen9';
-		var engine = room.search.engine;
-		if (!engine.typedSearch || engine.typedSearch.searchType !== 'pokemon' || engine.psasFormat !== format) {
-			engine.setType('pokemon', format, '');
-			engine.psasFormat = format;
-		}
-		return buildContext(engine.typedSearch, format);
-	}
+	// Shared by both clients below: window listeners and the panel width.
 
 	// Window-level listeners for the current results box. Showdown makes a new
 	// box each time the list reopens, so the old box's listeners are removed
@@ -2096,17 +2120,89 @@
 		// The window width counts too: under 640px the box is always 640px wide
 		// and Showdown scales it to fit.
 		var lastW = '';
+		var box = view.scroller;
 		var onResize = function () {
 			if (!view || view.el !== el) return;
-			var w = el.clientWidth + '/' + window.innerWidth;
+			var w = box.clientWidth + '/' + window.innerWidth;
 			if (w === lastW) return;
 			lastW = w;
 			fitWidth();
 		};
 		var ro = null;
-		if (window.ResizeObserver) { ro = new ResizeObserver(onResize); ro.observe(el); }
+		if (window.ResizeObserver) { ro = new ResizeObserver(onResize); ro.observe(box); }
 		window.addEventListener('resize', onResize);
 		bound = { el: el, scroll: onScroll, resize: onResize, ro: ro };
+	}
+
+	// Fit the panel to the space the client gives it (see panelWidth), and
+	// undo Showdown's phone scaling for the panel.
+	function fitWidth() {
+		if (!view) return;
+		var left = view.root.getBoundingClientRect().left + 5; // panel margin
+		// On phones (Showdown's narrow layout, under 640px) use the full width.
+		var phone = (window.innerWidth || 1000) < 640;
+		var limit = view.client.panelWidth(left, phone); // px, or 0 for no limit
+		// There Showdown also shrinks the teambuilder (a 640px page scaled to the
+		// screen), which makes our text tiny. Undo that for the panel only; the
+		// results keep Showdown's own size.
+		var scale = view.root.offsetWidth ? view.root.getBoundingClientRect().width / view.root.offsetWidth : 1;
+		var zoom = phone && scale > 0 && scale < 0.99 ? String(1 / scale) : '';
+		var els = view.root.querySelectorAll('.psas-tabs, .psas-panel');
+		for (var i = 0; i < els.length; i++) {
+			els[i].style.maxWidth = limit ? limit + 'px' : '';
+			els[i].style.zoom = zoom;
+		}
+		var panelW = view.root.querySelector('.psas-panel').getBoundingClientRect().width;
+		view.root.classList.toggle('psas-narrow', phone || (panelW > 0 && panelW < 520));
+		fitChips();
+	}
+
+	function remount() {
+		if (view) view.client.remount();
+	}
+
+	/*********************************************************
+	 * 5a. Old client (the current play.pokemonshowdown.com teambuilder).
+	 * Everything that knows about TeambuilderRoom lives here. If Showdown
+	 * drops this client, delete this section and its line in installAny().
+	 *********************************************************/
+
+	// What the shared code asks of a client: how to draw a row, extra rows,
+	// hooks after a search, the panel's width limit, and how to redraw.
+	function oldClient(room) {
+		return {
+			room: room,
+			rowHTML: function (row, sp, first) {
+				var attrs = '';
+				var classes = [];
+				if (room.curSet && id(room.curSet.species) === sp.id) classes.push('cur');
+				if (first && state.name) classes.push('hover'); // lets Enter in the name boxes pick it
+				if (classes.length) attrs = ' class="' + classes.join(' ') + '"';
+				// Showdown's own row renderer: same columns, tier, icons and styling.
+				return room.search.renderPokemonRow(sp, 0, 0, '', attrs);
+			},
+			rows: function (rows) { return rows; },
+			afterSearch: function () {},
+			afterRender: function () {},
+			// Match the set box above the list (it used to stretch to the window
+			// edge when the chat rooms are hidden). Phones use the full width.
+			panelWidth: function (left, phone) {
+				var ref = room.$('.teamchart .setchart')[0];
+				var w = ref ? Math.floor(ref.getBoundingClientRect().right - left) : 0;
+				return !phone && w > 300 ? w : 0;
+			},
+			remount: function () { mount(room); },
+		};
+	}
+
+	function prepareEngine(room) {
+		var format = (room.curTeam && room.curTeam.format) || 'gen9';
+		var engine = room.search.engine;
+		if (!engine.typedSearch || engine.typedSearch.searchType !== 'pokemon' || engine.psasFormat !== format) {
+			engine.setType('pokemon', format, '');
+			engine.psasFormat = format;
+		}
+		return buildContext(engine.typedSearch, format);
 	}
 
 	function mount(room) {
@@ -2114,7 +2210,7 @@
 		var ctx = prepareEngine(room);
 		closeDropdown();
 		el.innerHTML = panelHTML(ctx);
-		view = { room: room, el: el, root: el.querySelector('.psas-root'), ctx: ctx, rows: null, rendered: 0, openDD: null };
+		view = { client: oldClient(room), el: el, scroller: el, root: el.querySelector('.psas-root'), ctx: ctx, rows: null, rendered: 0, openDD: null };
 		bindPanel(view.root);
 		// Keyup already updates us via updateChart; this also catches paste and
 		// autocomplete, which fire no keyup.
@@ -2130,34 +2226,6 @@
 		fitChips();
 		el.scrollTop = 0;
 		runSearch();
-	}
-
-	// Keep the search panel no wider than the set box above it (it used to
-	// stretch to the window edge when the chat rooms are hidden).
-	function fitWidth() {
-		if (!view) return;
-		var ref = view.room.$('.teamchart .setchart')[0];
-		var left = view.root.getBoundingClientRect().left + 5; // panel margin
-		var w = ref ? Math.floor(ref.getBoundingClientRect().right - left) : 0;
-		// On phones (Showdown's narrow layout, under 640px) use the full width.
-		var phone = (window.innerWidth || 1000) < 640;
-		// There Showdown also shrinks the teambuilder (a 640px page scaled to the
-		// screen), which makes our text tiny. Undo that for the panel only; the
-		// results keep Showdown's own size.
-		var scale = view.root.offsetWidth ? view.root.getBoundingClientRect().width / view.root.offsetWidth : 1;
-		var zoom = phone && scale > 0 && scale < 0.99 ? String(1 / scale) : '';
-		var els = view.root.querySelectorAll('.psas-tabs, .psas-panel');
-		for (var i = 0; i < els.length; i++) {
-			els[i].style.maxWidth = !phone && w > 300 ? w + 'px' : '';
-			els[i].style.zoom = zoom;
-		}
-		var panelW = view.root.querySelector('.psas-panel').getBoundingClientRect().width;
-		view.root.classList.toggle('psas-narrow', phone || (panelW > 0 && panelW < 520));
-		fitChips();
-	}
-
-	function remount() {
-		if (view) mount(view.room);
 	}
 
 	// Called instead of Showdown's own Pokemon chart.
@@ -2231,7 +2299,7 @@
 		TR.prototype.show = function () {
 			var ret = origShow.apply(this, arguments);
 			try {
-				if (view && view.room === this) fitWidth();
+				if (view && view.client.room === this) fitWidth();
 			} catch (err) {
 				console.error(LOG, err);
 			}
@@ -2245,7 +2313,7 @@
 			var ret = origAdd.apply(this, arguments);
 			try {
 				var f = this.search && this.search.engine && this.search.engine.filters;
-				if (f && view && view.room === this) {
+				if (f && view && view.client.room === this) {
 					var changed = false;
 					for (var i = 0; i < f.length; i++) {
 						if (f[i][0] === 'type' && state.types.items[f[i][1]] !== 1) {
@@ -2272,6 +2340,177 @@
 		return true;
 	}
 
+	/*********************************************************
+	 * 5b. New client (the Preact one: /beta or the Settings switch).
+	 * Its lists are drawn by PSSearchResults, which owns a <ul class="dexlist"> that Preact
+	 * leaves alone (updateDOM fills it by hand). For the Pokemon list we draw our
+	 * panel inside that <ul> instead, so Preact never meets an unknown node and
+	 * the list's own click handler still adds the clicked Pokemon.
+	 * Everything that knows about PSSearchResults lives here.
+	 *********************************************************/
+
+	function newClient(comp) {
+		return {
+			comp: comp,
+			// Its own row renderer. The row number lets it mark the row the arrow
+			// keys are on.
+			rowHTML: function (row, sp, first, index) {
+				return comp.renderPokemonRowHTML(index, row[1], 0, 0);
+			},
+			// Like the site's own list: the slot's current Pokemon goes on top until
+			// a name is typed, so Enter or Tab in its box keeps that Pokemon.
+			rows: function (rows) {
+				var own = comp.props.search;
+				var named = own.query || (state.tab === 'advanced' && state.name);
+				return !named && own.prependResults ? own.prependResults.concat(rows) : rows;
+			},
+			// Enter in its search box picks search.results[selection], so give it
+			// our list (same ['pokemon', id] / ['header', name] rows).
+			afterSearch: function () {
+				giveResults();
+				comp.updateCurrentSet();
+			},
+			afterRender: function () { comp.updateSelection(); },
+			// On a narrow screen the list is wider than what's visible.
+			panelWidth: function () {
+				var box = view.scroller; // comp.base is already null while the list closes
+				return box.clientWidth < view.root.offsetWidth ? box.clientWidth - 10 : 0;
+			},
+			remount: function () { mountNew(comp); },
+			// Show or hide the "Search species or filter by type..." box above the
+			// list, per the Settings toggle (the owner, 17 Dec 2026).
+			nativeBox: function () { applyNativeBox(comp); },
+		};
+	}
+	// The box sits above the list, and the list is placed at a fixed distance
+	// from the top. So when hiding the box, move the list up by the box's
+	// height, so our panel fills the space (the owner, 17 Dec 2026).
+	function nativeWrap(comp) {
+		var prev = comp.base && comp.base.previousElementSibling;
+		return prev && prev.querySelector('.searchboxwrapper');
+	}
+	function applyNativeBox(comp) {
+		var wrap = nativeWrap(comp), base = comp.base;
+		if (!wrap || !base) return;
+		if (settings.nativeBox) { restoreNativeBox(comp); return; }
+		if (wrap.style.display === 'none') return;
+		// Showdown may have redrawn the box (a new, visible one): measure only once.
+		if (!base.psasLifted) {
+			var h = wrap.offsetHeight;
+			var top = parseFloat(getComputedStyle(base).top) || 0;
+			if (getComputedStyle(base).position === 'absolute' && h) base.style.top = Math.max(0, top - h) + 'px';
+			base.psasLifted = true;
+		}
+		wrap.style.display = 'none';
+	}
+	function restoreNativeBox(comp) {
+		var wrap = nativeWrap(comp), base = comp.base;
+		if (wrap) wrap.style.display = '';
+		if (base && base.psasLifted) {
+			base.style.top = '';
+			base.psasLifted = false;
+		}
+	}
+	function prepareEngineNew(search) {
+		var ts = search.typedSearch;
+		return buildContext(ts, ts.format || 'gen9');
+	}
+	function mountNew(comp) {
+		var ul = comp.base.querySelector('.dexlist');
+		var ctx = prepareEngineNew(comp.props.search);
+		closeDropdown();
+		ul.classList.add('psas-dexlist');
+		ul.innerHTML = panelHTML(ctx);
+		view = { client: newClient(comp), el: ul, scroller: comp.base, root: ul.querySelector('.psas-root'), ctx: ctx, rows: null, rendered: 0, openDD: null };
+		bindPanel(view.root);
+		bindWindow(ul);
+		fitWidth();
+		fitChips();
+		comp.base.scrollTop = 0;
+		runSearch();
+	}
+	function unmountNew(comp) {
+		restoreNativeBox(comp);
+		var ul = comp.base && comp.base.querySelector('.dexlist.psas-dexlist');
+		if (ul) {
+			ul.classList.remove('psas-dexlist');
+			ul.innerHTML = '';
+		}
+		if (view && view.client.comp === comp) {
+			closeDropdown();
+			view = null;
+		}
+	}
+	function giveResults() {
+		var search = view.client.comp.props.search;
+		search.results = view.given = view.rows.slice();
+		search.selection = Math.max(0, view.firstPokemon);
+	}
+	// Arrow keys in Showdown's boxes: bring the chosen row into view. (Its own
+	// version assumes the list starts at the very top, where our panel is.)
+	function scrollToSelection(comp) {
+		var sel = comp.props.search.selection;
+		while (view.rendered <= sel && view.rendered < view.rows.length) renderMore();
+		comp.updateSelection();
+		var li = view.root.querySelector('.psas-results li.result[value="' + sel + '"]');
+		if (li) li.scrollIntoView({ block: 'nearest' });
+	}
+	// Called instead of PSSearchResults.updateDOM for the Pokemon list.
+	function showNewChart(comp) {
+		applyNativeBox(comp);
+		var search = comp.props.search;
+		var nativeVal = search.query || '';
+		var ts = search.typedSearch;
+		var fresh = !view || view.client.comp !== comp || !comp.base.contains(view.root) ||
+			view.ctx.format !== (ts.format || 'gen9');
+		if (fresh) {
+			// The new client's own search box drives our Name filter.
+			state.name = nativeVal;
+			mountNew(comp);
+			view.nativeVal = nativeVal;
+			return;
+		}
+		if (nativeVal !== view.nativeVal) {
+			view.nativeVal = nativeVal;
+			state.name = nativeVal;
+			var nameBox = view.root.querySelector('.psas-name');
+			if (nameBox) nameBox.value = nativeVal;
+			runSearch();
+		} else if (search.results !== view.given) {
+			// Showdown recomputed its own results (another slot, or a change to the
+			// set); put ours back, with the right Pokemon marked.
+			runSearch();
+		}
+	}
+	function installNew() {
+		var PSR = window.PSSearchResults;
+		if (!PSR || !PSR.prototype || !PSR.prototype.updateDOM || PSR.prototype.updateDOM.psas) return false;
+		injectCSS();
+		var origUpdateDOM = PSR.prototype.updateDOM;
+		var updateDOM = function () {
+			var search = this.props && this.props.search;
+			if (search && search.typedSearch && search.typedSearch.searchType === 'pokemon' && this.base &&
+				window.BattlePokedex && window.BattleTeambuilderTable && window.BattleMovedex && !window.PSAS_DISABLED) {
+				try {
+					return showNewChart(this);
+				} catch (err) {
+					console.error(LOG, 'falling back to the normal list:', err);
+				}
+			}
+			unmountNew(this);
+			return origUpdateDOM.apply(this, arguments);
+		};
+		updateDOM.psas = true;
+		PSR.prototype.updateDOM = updateDOM;
+		var origScrollSelected = PSR.prototype.scrollSelectedResult;
+		PSR.prototype.scrollSelectedResult = function () {
+			if (view && view.client.comp === this && view.rows) return scrollToSelection(this);
+			return origScrollSelected.apply(this, arguments);
+		};
+		console.log(LOG, 'v' + VERSION + ' installed (new client)');
+		return true;
+	}
+
 	// Debug/console access, and the engine for the future syntax tab.
 	window.PSAS = {
 		version: VERSION,
@@ -2284,10 +2523,12 @@
 		lastSearchMs: function () { return view && view.lastMs; },
 	};
 
-	if (!install()) {
+	// One script for both clients: whichever one this page has gets hooked.
+	function installAny() { return install() || installNew(); }
+	if (!installAny()) {
 		var tries = 0;
 		var timer = setInterval(function () {
-			if (install() || ++tries > 240) clearInterval(timer);
+			if (installAny() || ++tries > 240) clearInterval(timer);
 		}, 500);
 	}
 })();
