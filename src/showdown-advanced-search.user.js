@@ -1405,7 +1405,9 @@
 			'<button type="button" class="button psas-clear" title="Clear this filter">Clear</button></div>' +
 			'<div class="psas-pop-list"></div>' +
 			'<div class="psas-pop-hint">' + (key === 'show' ? 'Left-click: show only these \u2713.' : 'Left-click: include \u2713.') +
-			' Right-click: exclude \u2717. Click again to clear.</div>';
+			' Right-click: exclude \u2717. Click again to clear.</div>' +
+			// Custom flags live in the info popup's Settings; say so here (the owner).
+			(key === 'show' ? '<div class="psas-pop-hint">Add your own flags or hide these in Settings, under the <i class="fa fa-search"></i> button at the top right.</div>' : '');
 		dd.appendChild(pop);
 		view.openDD = dd;
 		// Keep the popup inside the results pane (it scrolls sideways otherwise).
