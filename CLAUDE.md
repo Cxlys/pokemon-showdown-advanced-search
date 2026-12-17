@@ -140,6 +140,15 @@ Filter UI (visual builder now; a Scryfall-style typed syntax is a maybe-later):
   warns first, then Add/Enter again replaces it. Built-in names stay
   blocked.
 - Phone support (v0.2.2): speed and layout fixes for phones.
+- Custom flags in syntax (v0.5.3) need the full name, spaces kept:
+  is:"speed control" or is:speed-control (not is:speedcontrol or a prefix).
+- Group by tier checkbox is on the Syntax tab too (v1.0.2), synced with
+  Advanced; a group: term in the query overrides it (box greyed).
+- New client only (v1.1.1): Settings toggle to hide Showdown's own search
+  box above the list, moving the list up into that space.
+- Performance (measured 17 Dec 2026): +0.6 MB heap, searches 8-15 ms on
+  desktop, no leak after GC (v1.0.3 fixed a leak: old lists' window
+  listeners are now removed on reopen).
 - Match count showing how many Pokemon match.
 - Later, with the syntax tab: "export to syntax" turns the current filters
   into a syntax string, so a search can be saved and reused by pasting it.
@@ -167,10 +176,13 @@ Filter UI (visual builder now; a Scryfall-style typed syntax is a maybe-later):
   `BattleSearchIndex`). Nothing is fetched per search; the format list
   (`BattleFormats`) comes over the websocket. So we read the globals, no
   request interception. Details: `research/showdown-data-loading.md`.
-- RESOLVED: the live site uses the old client (`TeambuilderRoom.updateChart`,
-  results in `.teambuilder-results`). The plugin patches `updateChart` for
-  the Pokemon chart only; other charts (moves, items, abilities) are
-  untouched.
+- RESOLVED: both Showdown clients are supported (v1.1.1). Code is a shared
+  core plus one self-contained adapter per client (section 5a old, 5b new),
+  picked once by `installAny()`. Old client: patches
+  `TeambuilderRoom.updateChart` for the Pokemon chart only (results in
+  `.teambuilder-results`). New (Preact) client: hooks
+  `PSSearchResults.updateDOM` and draws the panel inside its Pokemon
+  dexlist.
 
 ## Open decisions
 - **Extension type:** DECIDED (the owner, Dec 2026): Tampermonkey userscript, with
@@ -186,16 +198,15 @@ Filter UI (visual builder now; a Scryfall-style typed syntax is a maybe-later):
   it. Only one thread works on a feature branch at a time (shared folder).
 
 ## Current state
-- `main` (96966d0) holds v0.5.2 of the userscript in `src/`; `main` is the
+- `main` (ee1622f) holds v1.1.1 of the userscript in `src/`; `main` is the
   only branch, locally and on GitHub. Install steps in `src/README.md`.
-- Merged so far: v0.2.1 syntax search, v0.2.2 phone speed/layout, v0.3.0
-  base stat range sliders, v0.4.0 new syntax keys and Show flags, v0.5.0
-  Settings and custom flags, v0.5.1 small cleanups, v0.5.2 copy and
-  replace for custom flags.
+- v1.0.1 was the first GitHub release (tag v1.0.1; release page published
+  by the owner).
+- Updates: `@updateURL` / `@downloadURL` point at the owner's secret gist
+  raw URL; each approved version is pushed to that gist.
 - Syntax spec: `docs/syntax-search-spec.md` (the owner's decisions in
   section 9). `docs/` is gitignored and out of git history, so the spec
   lives on disk only.
-- Version plan (the owner): the first GitHub release will be v1.0.1.
 - Research notes live in `research/` (local only, ignored by git).
 
 ## Working rules
