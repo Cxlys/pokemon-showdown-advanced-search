@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Showdown Advanced Search
 // @namespace    https://play.pokemonshowdown.com/
-// @version      1.0.3
+// @version      1.1.1
 // @description  Replaces the Pokemon list in Pokemon Showdown's teambuilder with an advanced search: include/exclude filters, match all/any, base stat limits, multi-stat sorting, categories, tier ranges and a typed syntax search.
 // @match        https://play.pokemonshowdown.com/*
 // @match        https://*.psim.us/*
@@ -36,7 +36,7 @@
 (function () {
 	'use strict';
 
-	var VERSION = '1.0.3';
+	var VERSION = '1.1.1';
 	var LOG = '[Advanced Search]';
 
 	/*********************************************************
@@ -882,6 +882,7 @@
 	 *********************************************************/
 
 	var CSS = [
+		'.psas-dexlist{list-style:none;margin:0;padding:0}',
 		'.psas-root{position:relative;padding:4px 0 0 0;-webkit-text-size-adjust:100%;-moz-text-size-adjust:none;text-size-adjust:100%}',
 		'.psas-panel{margin:0 5px 6px 5px;padding:6px 8px;border:1px solid #AAA;border-radius:4px;background:rgba(255,255,255,.55);font-size:9pt}',
 		'.dark .psas-panel{background:rgba(30,30,30,.6);border-color:#555}',
@@ -1432,7 +1433,7 @@
 		dd.appendChild(pop);
 		view.openDD = dd;
 		// Keep the popup inside the results pane (it scrolls sideways otherwise).
-		var pane = view.el.getBoundingClientRect();
+		var pane = (view.scroller || view.el).getBoundingClientRect();
 		var box = pop.getBoundingClientRect();
 		if (box.right > pane.right - 6) {
 			pop.style.left = Math.min(0, pane.right - 6 - box.right) + 'px';
@@ -1469,8 +1470,15 @@
 
 	function rowHTML(row, first) {
 		if (row[0] === 'header') return '<li class="result"><h3>' + esc(row[1]) + '</h3></li>';
-		var room = view.room;
 		var sp = view.ctx.species[row[1]];
+		if (view.comp) {
+			// New client: its own row renderer. Its list handles the click (adds
+			// the Pokemon) because our panel sits inside that list.
+			var html = view.comp.renderPokemonRowHTML(0, sp.id, 0, 0);
+			if (first && state.name) html = html.replace('<li class="result"', '<li class="result hover"');
+			return html;
+		}
+		var room = view.room;
 		var attrs = '';
 		var classes = [];
 		if (room.curSet && id(room.curSet.species) === sp.id) classes.push('cur');
@@ -1522,12 +1530,12 @@
 	// under 640px) Showdown scrolls the whole teambuilder room instead, so the
 	// box grows with its content and its own scroll position never changes.
 	function listScrolls() {
-		var oy = window.getComputedStyle ? getComputedStyle(view.el).overflowY : 'scroll';
+		var oy = window.getComputedStyle ? getComputedStyle(view.scroller || view.el).overflowY : 'scroll';
 		return oy === 'scroll' || oy === 'auto';
 	}
 	// Is the end of the rendered list within ~600px of the visible area?
 	function nearEnd() {
-		var el = view.el;
+		var el = view.scroller || view.el;
 		if (listScrolls()) return el.scrollTop + el.clientHeight > el.scrollHeight - 600;
 		var ul = view.root.querySelector('.psas-results');
 		return ul.getBoundingClientRect().bottom < (window.innerHeight || 800) + 600;
@@ -1565,6 +1573,13 @@
 		view.rendered = 0;
 		view.firstPokemon = -1;
 		for (var i = 0; i < res.rows.length; i++) if (res.rows[i][0] === 'pokemon') { view.firstPokemon = i; break; }
+		if (view.comp) {
+			// New client: Enter in its search box picks search.results[selection],
+			// so give it our list (same ['pokemon', id] / ['header', name] rows).
+			var ds = view.comp.props.search;
+			ds.results = res.rows.slice();
+			ds.selection = Math.max(0, view.firstPokemon);
+		}
 		var ul = view.root.querySelector('.psas-results');
 		ul.innerHTML = sortRowHTML() + (res.count ? '' : '<li class="psas-empty">No Pok\u00e9mon match these filters.</li>');
 		renderMore();
@@ -2136,7 +2151,7 @@
 	// stretch to the window edge when the chat rooms are hidden).
 	function fitWidth() {
 		if (!view) return;
-		var ref = view.room.$('.teamchart .setchart')[0];
+		var ref = view.room ? view.room.$('.teamchart .setchart')[0] : null;
 		var left = view.root.getBoundingClientRect().left + 5; // panel margin
 		var w = ref ? Math.floor(ref.getBoundingClientRect().right - left) : 0;
 		// On phones (Showdown's narrow layout, under 640px) use the full width.
@@ -2157,7 +2172,8 @@
 	}
 
 	function remount() {
-		if (view) mount(view.room);
+		if (view && view.comp) mountNew(view.comp);
+		else if (view) mount(view.room);
 	}
 
 	// Called instead of Showdown's own Pokemon chart.
@@ -2185,6 +2201,92 @@
 			if (nameBox) nameBox.value = nativeVal;
 			runSearch();
 		}
+	}
+
+	/*
+	 * New client (the Preact one, /beta or the Settings switch). Its lists are
+	 * drawn by PSSearchResults, which owns a <ul class="dexlist"> that Preact
+	 * leaves alone (updateDOM fills it by hand). For the Pokemon list we draw our
+	 * panel inside that <ul> instead, so Preact never meets an unknown node and
+	 * the list's own click handler still adds the clicked Pokemon.
+	 */
+	function prepareEngineNew(search) {
+		var ts = search.typedSearch;
+		return buildContext(ts, ts.format || 'gen9');
+	}
+	function mountNew(comp) {
+		var ul = comp.base.querySelector('.dexlist');
+		var ctx = prepareEngineNew(comp.props.search);
+		closeDropdown();
+		ul.classList.add('psas-dexlist');
+		ul.innerHTML = panelHTML(ctx);
+		view = { comp: comp, el: ul, scroller: comp.base, root: ul.querySelector('.psas-root'), ctx: ctx, rows: null, rendered: 0, openDD: null };
+		bindPanel(view.root);
+		bindWindow(ul);
+		fitWidth();
+		fitChips();
+		comp.base.scrollTop = 0;
+		runSearch();
+	}
+	function unmountNew(comp) {
+		var ul = comp.base && comp.base.querySelector('.dexlist.psas-dexlist');
+		if (ul) {
+			ul.classList.remove('psas-dexlist');
+			ul.innerHTML = '';
+		}
+		if (view && view.comp === comp) {
+			closeDropdown();
+			view = null;
+		}
+	}
+	// Called instead of PSSearchResults.updateDOM for the Pokemon list.
+	function showNewChart(comp) {
+		var search = comp.props.search;
+		var nativeVal = search.query || '';
+		var ts = search.typedSearch;
+		var fresh = !view || view.comp !== comp || !comp.base.contains(view.root) ||
+			view.ctx.format !== (ts.format || 'gen9');
+		if (fresh) {
+			// The new client's own search box drives our Name filter.
+			state.name = nativeVal;
+			mountNew(comp);
+			view.nativeVal = nativeVal;
+			return;
+		}
+		if (nativeVal !== view.nativeVal) {
+			view.nativeVal = nativeVal;
+			state.name = nativeVal;
+			var nameBox = view.root.querySelector('.psas-name');
+			if (nameBox) nameBox.value = nativeVal;
+			runSearch();
+		} else if (search.results !== null && view.rows && search.results.length !== view.rows.length) {
+			// Showdown recomputed its own results (e.g. after a filter change); put ours back.
+			search.results = view.rows.slice();
+			search.selection = Math.max(0, view.firstPokemon);
+		}
+	}
+	function installNew() {
+		var PSR = window.PSSearchResults;
+		if (!PSR || !PSR.prototype || !PSR.prototype.updateDOM || PSR.prototype.updateDOM.psas) return false;
+		injectCSS();
+		var origUpdateDOM = PSR.prototype.updateDOM;
+		var updateDOM = function () {
+			var search = this.props && this.props.search;
+			if (search && search.typedSearch && search.typedSearch.searchType === 'pokemon' && this.base &&
+				window.BattlePokedex && window.BattleTeambuilderTable && window.BattleMovedex && !window.PSAS_DISABLED) {
+				try {
+					return showNewChart(this);
+				} catch (err) {
+					console.error(LOG, 'falling back to the normal list:', err);
+				}
+			}
+			unmountNew(this);
+			return origUpdateDOM.apply(this, arguments);
+		};
+		updateDOM.psas = true;
+		PSR.prototype.updateDOM = updateDOM;
+		console.log(LOG, 'v' + VERSION + ' installed (new client)');
+		return true;
 	}
 
 	function dataReady() {
@@ -2284,10 +2386,12 @@
 		lastSearchMs: function () { return view && view.lastMs; },
 	};
 
-	if (!install()) {
+	// One script for both clients: whichever one this page has gets hooked.
+	function installAny() { return install() || installNew(); }
+	if (!installAny()) {
 		var tries = 0;
 		var timer = setInterval(function () {
-			if (install() || ++tries > 240) clearInterval(timer);
+			if (installAny() || ++tries > 240) clearInterval(timer);
 		}, 500);
 	}
 })();
