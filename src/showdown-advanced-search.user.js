@@ -1642,8 +1642,8 @@
 			buf += '<div class="psas-myflag"><b>' + esc(settings.custom[f].name) + '</b> <code>' + esc(settings.custom[f].query) + '</code>' +
 				'<button type="button" class="button psas-mydel" data-i="' + f + '" title="Delete this flag"><i class="fa fa-times"></i></button></div>';
 		}
-		buf += '</div><div class="psas-myadd"><input type="text" class="textbox psas-myname" maxlength="24" placeholder="Name" autocomplete="off" />' +
-			'<input type="text" class="textbox psas-myquery" placeholder="Syntax, e.g. a:drought or a:drizzle" value="' + esc(state.syntaxRun || '') + '" autocomplete="off" spellcheck="false" />' +
+		buf += '</div><div class="psas-myadd"><input type="text" class="textbox psas-myname" maxlength="24" placeholder="Weather Wars" autocomplete="off" />' +
+			'<input type="text" class="textbox psas-myquery" placeholder="Syntax, e.g. a:drought or a:drizzle or a:&quot;sand stream&quot; or..." value="' + esc(state.syntaxRun || '') + '" autocomplete="off" spellcheck="false" />' +
 			'<button type="button" class="button psas-myaddbtn">Add</button></div><div class="psas-myerr"></div>';
 		return buf;
 	}
