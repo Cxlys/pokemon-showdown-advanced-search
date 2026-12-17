@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Showdown Advanced Search
 // @namespace    https://play.pokemonshowdown.com/
-// @version      0.2.2
+// @version      0.3.0
 // @description  Replaces the Pokemon list in Pokemon Showdown's teambuilder with an advanced search: include/exclude filters, match all/any, base stat limits, multi-stat sorting, categories, tier ranges and a typed syntax search.
 // @match        https://play.pokemonshowdown.com/*
 // @match        https://*.psim.us/*
@@ -34,7 +34,7 @@
 (function () {
 	'use strict';
 
-	var VERSION = '0.2.2';
+	var VERSION = '0.3.0';
 	var LOG = '[Advanced Search]';
 
 	/*********************************************************
@@ -45,7 +45,6 @@
 		['hp', 'HP'], ['atk', 'Atk'], ['def', 'Def'], ['spa', 'SpA'],
 		['spd', 'SpD'], ['spe', 'Spe'], ['bst', 'BST'],
 	];
-	var COMPARATORS = ['>=', '>', '=', '<=', '<'];
 	var CATEGORIES = [
 		['legendary', 'Legendary'],
 		['mythical', 'Mythical'],
@@ -79,7 +78,9 @@
 			types: { mode: 'all', items: {} },     // items: { value: 1 (include) | -1 (exclude) }
 			abilities: { mode: 'all', items: {} },
 			moves: { mode: 'all', items: {} },
-			stats: [],                              // { stat, cmp, value, sort: 0 | 1 (high first) | -1 (low first) }
+			ranges: {},                             // base stat sliders: { stat: [low | null, high | null] }, null = no limit
+			statSort: {},                           // { stat: 1 (high first) | -1 (low first) }
+			stats: [],                              // made from ranges + statSort by syncStats(): { stat, cmp, value, sort }
 			cats: {},                               // { key: -1 (hide) | 1 (must be) }
 			show: { mode: 'all', items: {} },      // Show dropdown, by label; copied into cats
 			colSort: null,                          // { col, dir: 1 | -1 } from the column headers
@@ -168,6 +169,15 @@
 				ctx.canMega[id(from)] = true;
 			}
 		}
+		// BST slider range: lowest to highest BST in this format's list.
+		ctx.bstMin = Infinity;
+		ctx.bstMax = 0;
+		for (var bid in ctx.species) {
+			var bst = statValue(ctx, ctx.species[bid], 'bst');
+			if (bst < ctx.bstMin) ctx.bstMin = bst;
+			if (bst > ctx.bstMax) ctx.bstMax = bst;
+		}
+		if (ctx.bstMin > ctx.bstMax) { ctx.bstMin = 0; ctx.bstMax = 1530; }
 		ctx.types = Object.keys(typeSet).sort();
 		ctx.abilities = Object.keys(abilSet).sort();
 		ctx.tiers = Object.keys(tierSet).sort(function (a, b) {
@@ -782,21 +792,32 @@
 		'.dark .psas-chip.hide{color:#F88}',
 		'.dark .psas-chip.must{color:#8E8}',
 		'.psas-chip .fa-times{opacity:.6;margin-left:2px}',
-		'.psas-stats{display:flex;flex-direction:column;align-items:flex-start;gap:3px}',
-		'.psas-statrow{display:flex;align-items:center;gap:3px}',
+		'.psas-stats{display:flex;flex-direction:column;gap:1px}',
+		'.psas-srow{display:flex;align-items:center;gap:4px;height:18px}',
+		'.psas-slbl{flex:0 0 26px;font-size:8pt;font-weight:bold}',
+		'.psas-sval{flex:0 0 52px;font-size:8pt;text-align:right;color:#888;cursor:pointer;white-space:nowrap}',
+		'.psas-sval.on{color:inherit;font-weight:bold}',
+		'.psas-dual{position:relative;flex:1;min-width:60px;height:16px}',
+		'.psas-dual::before{content:"";position:absolute;left:5px;right:5px;top:7px;height:2px;border-radius:1px;background:#AAA}',
+		'.psas-dfill{position:absolute;top:6px;height:4px;border-radius:2px;background:#4A7BB5}',
+		'.psas-dual input{position:absolute;left:0;top:0;width:100%;height:16px;margin:0;padding:0;background:none;pointer-events:none;-webkit-appearance:none;appearance:none;outline:none}',
+		'.psas-dual input.top{z-index:3}',
+		'.psas-dual input::-webkit-slider-runnable-track{height:16px;background:transparent;border:0}',
+		'.psas-dual input::-moz-range-track{height:16px;background:transparent;border:0}',
+		'.psas-dual input::-webkit-slider-thumb{-webkit-appearance:none;pointer-events:auto;width:12px;height:12px;margin-top:2px;border-radius:50%;border:1px solid #FFF;background:#4A7BB5;box-shadow:0 0 1px #000;cursor:pointer}',
+		'.psas-dual input::-moz-range-thumb{pointer-events:auto;width:10px;height:10px;border-radius:50%;border:1px solid #FFF;background:#4A7BB5;box-shadow:0 0 1px #000;cursor:pointer}',
+		'.psas-srow .psas-sort{flex:none;padding:0 3px;font-size:8pt;line-height:14px}',
 		'.psas-cols{display:flex;align-items:stretch;gap:8px}',
 		'.psas-main{flex:1;min-width:0}',
 		'.psas-statbox{position:relative;flex:0 0 206px;min-height:70px;border-left:1px solid #BBB;padding-left:8px}',
 		'.dark .psas-statbox{border-color:#555}',
-		'.psas-statbox-in{position:absolute;top:0;bottom:0;left:8px;right:0;display:flex;flex-direction:column}',
+		'.psas-statbox-in{display:flex;flex-direction:column}',
 		'.psas-statbox-head{flex:none;display:flex;align-items:center;gap:3px;margin:1px 0 3px 0}',
-		'.psas-stats-scroll{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden}',
 		// Narrow screens (phones): the base stats box goes under the filters.
 		'.psas-narrow .psas-cols{flex-direction:column;gap:6px}',
 		'.psas-narrow .psas-statbox{flex:none;min-height:0;border-left:0;border-top:1px solid #BBB;padding:6px 0 0 0}',
 		'.dark .psas-narrow .psas-statbox{border-color:#555}',
 		'.psas-narrow .psas-statbox-in{position:static}',
-		'.psas-narrow .psas-stats-scroll{max-height:150px}',
 		// Tabs on the first line; count and buttons on the second.
 		'.psas-narrow .psas-tabs{flex-wrap:wrap}',
 		'.psas-narrow .psas-spacer-tabs{flex:0 0 100%;height:0}',
@@ -807,9 +828,6 @@
 		'.psas-narrow .psas-infopop{max-width:100%;box-sizing:border-box;white-space:normal}',
 		'.psas-statbox .button{padding:1px 4px;font-size:8pt}',
 		'.psas-statbox select.button{padding:0 1px}',
-		'.psas-statbox .psas-val{width:38px;font-size:8pt;padding:1px 2px}',
-		'.psas-statbox .psas-stats{gap:2px}',
-		'.psas-statnone{color:#888;font-size:8pt}',
 		'.psas-val{width:46px}',
 		'.psas-sort.on{border-color:#4A7BB5;color:#1D4F8A}',
 		'.dark .psas-sort.on{color:#9CC1EE}',
@@ -898,29 +916,80 @@
 			v === -1 ? 'Sorting: lowest first (click to stop sorting)' : 'Not sorted (click to sort highest first)';
 	}
 
-	function renderStatRows(ctx) {
-		var buf = '';
-		for (var i = 0; i < state.stats.length; i++) {
-			var r = state.stats[i];
-			buf += '<span class="psas-statrow" data-i="' + i + '">';
-			buf += '<select class="button psas-stat">';
-			for (var s = 0; s < STATS.length; s++) {
-				if (ctx.gen === 1 && STATS[s][0] === 'spd') continue;
-				buf += '<option value="' + STATS[s][0] + '"' + (r.stat === STATS[s][0] ? ' selected' : '') + '>' + statLabel(STATS[s][0], ctx.gen) + '</option>';
-			}
-			buf += '</select><select class="button psas-cmp">';
-			for (var c = 0; c < COMPARATORS.length; c++) {
-				buf += '<option' + (r.cmp === COMPARATORS[c] ? ' selected' : '') + '>' + esc(COMPARATORS[c]) + '</option>';
-			}
-			buf += '</select>';
-			buf += '<input type="number" min="0" max="999" class="textbox psas-val" value="' + esc(r.value) + '" placeholder="any" />';
-			buf += '<button type="button" class="button psas-sort' + (r.sort ? ' on' : '') + '" title="' + sortTitle(r.sort) + '">' + sortIcon(r.sort) + '</button>';
-			buf += '<button type="button" class="button psas-del" title="Remove"><i class="fa fa-times"></i></button>';
-			buf += '</span>';
-		}
-		if (!state.stats.length) buf += '<span class="psas-statnone">Press + to add one</span>';
+	// Slider limits: 0-255 for each stat (no base stat is higher), and the
+	// lowest to highest BST in this format for BST.
+	function statLimits(ctx, stat) {
+		return stat === 'bst' ? [ctx.bstMin, ctx.bstMax] : [0, 255];
+	}
+	function statRange(ctx, stat) {
+		var lim = statLimits(ctx, stat), r = state.ranges[stat] || [null, null];
+		var lo = r[0] === null ? lim[0] : Math.max(lim[0], Math.min(lim[1], r[0]));
+		var hi = r[1] === null ? lim[1] : Math.max(lim[0], Math.min(lim[1], r[1]));
+		return { min: lim[0], max: lim[1], lo: Math.min(lo, hi), hi: Math.max(lo, hi), on: !!state.ranges[stat] };
+	}
+	function fillStyle(rg) {
+		var span = (rg.max - rg.min) || 1;
+		// 5px inset matches the thumb's half-width, so the bar sits under the thumbs.
+		return 'left:calc(5px + (100% - 10px) * ' + ((rg.lo - rg.min) / span) + ');' +
+			'right:calc(5px + (100% - 10px) * ' + ((rg.max - rg.hi) / span) + ')';
+	}
+	function statRowHTML(ctx, stat) {
+		var rg = statRange(ctx, stat), so = state.statSort[stat] || 0;
+		var buf = '<div class="psas-srow" data-stat="' + stat + '">';
+		buf += '<span class="psas-slbl">' + statLabel(stat, ctx.gen) + '</span>';
+		buf += '<span class="psas-dual"><span class="psas-dfill" style="' + fillStyle(rg) + '"></span>';
+		buf += '<input type="range" class="psas-rlo' + (rg.lo >= rg.max ? ' top' : '') + '" min="' + rg.min + '" max="' + rg.max + '" step="1" value="' + rg.lo + '" aria-label="' + statLabel(stat, ctx.gen) + ' minimum" />';
+		buf += '<input type="range" class="psas-rhi" min="' + rg.min + '" max="' + rg.max + '" step="1" value="' + rg.hi + '" aria-label="' + statLabel(stat, ctx.gen) + ' maximum" />';
+		buf += '</span>';
+		buf += '<span class="psas-sval' + (rg.on ? ' on' : '') + '" title="Click to clear">' + rg.lo + '\u2013' + rg.hi + '</span>';
+		buf += '<button type="button" class="button psas-sort' + (so ? ' on' : '') + '" title="' + sortTitle(so) + '">' + sortIcon(so) + '</button>';
+		buf += '</div>';
 		return buf;
 	}
+	function renderStatRows(ctx) {
+		var buf = '';
+		for (var s = 0; s < STATS.length; s++) {
+			if (ctx.gen === 1 && STATS[s][0] === 'spd') continue;
+			buf += statRowHTML(ctx, STATS[s][0]);
+		}
+		return buf;
+	}
+	// Turns the sliders and sort buttons into the engine's stat rows.
+	function syncStats() {
+		var rows = [];
+		for (var s = 0; s < STATS.length; s++) {
+			var stat = STATS[s][0], rg = state.ranges[stat], so = state.statSort[stat] || 0;
+			var first = rows.length;
+			if (rg && rg[0] !== null) rows.push({ stat: stat, cmp: '>=', value: rg[0], sort: 0 });
+			if (rg && rg[1] !== null) rows.push({ stat: stat, cmp: '<=', value: rg[1], sort: 0 });
+			if (so) {
+				if (rows.length > first) rows[first].sort = so;
+				else rows.push({ stat: stat, cmp: '>=', value: '', sort: so });
+			}
+		}
+		state.stats = rows;
+	}
+	// Reads one slider row after a drag and updates the state and the row.
+	function onSlider(input) {
+		var row = input.closest('.psas-srow'), stat = row.getAttribute('data-stat');
+		var loIn = row.querySelector('.psas-rlo'), hiIn = row.querySelector('.psas-rhi');
+		var lo = +loIn.value, hi = +hiIn.value;
+		if (lo > hi) {
+			if (input === loIn) { lo = hi; loIn.value = lo; } else { hi = lo; hiIn.value = hi; }
+		}
+		var lim = statLimits(view.ctx, stat);
+		var nlo = lo <= lim[0] ? null : lo, nhi = hi >= lim[1] ? null : hi;
+		if (nlo === null && nhi === null) delete state.ranges[stat];
+		else state.ranges[stat] = [nlo, nhi];
+		// When both thumbs sit at the top, the low one must be on top to move.
+		loIn.classList.toggle('top', lo >= lim[1]);
+		var rg = statRange(view.ctx, stat);
+		row.querySelector('.psas-dfill').setAttribute('style', fillStyle(rg));
+		var val = row.querySelector('.psas-sval');
+		val.textContent = rg.lo + '\u2013' + rg.hi;
+		val.classList.toggle('on', rg.on);
+	}
+
 
 	function tierOptions(ctx, selected, anyLabel) {
 		var buf = '<option value="">' + anyLabel + '</option>';
@@ -988,7 +1057,7 @@
 		buf += '<div class="psas-statbox"><div class="psas-statbox-in">';
 		buf += '<div class="psas-statbox-head"><b>Base stats</b><span class="psas-spacer"></span>';
 		buf += rowReset('stats');
-		buf += '<button type="button" class="button psas-addstat" title="Add a base stat filter"><i class="fa fa-plus"></i></button></div>';
+		buf += '</div>';
 		buf += '<div class="psas-stats-scroll"><div class="psas-stats">' + renderStatRows(ctx) + '</div></div>';
 		buf += '</div></div></div>';
 		buf += '</div>';
@@ -1226,6 +1295,7 @@
 		if (!view) return;
 		var t0 = performance.now();
 		syncCats();
+		syncStats();
 		var q = state, ignored = 0;
 		if (state.tab === 'syntax') {
 			var parsed = parseSyntax(view.ctx, state.syntaxRun);
@@ -1406,7 +1476,8 @@
 			if ((el = t.closest('.psas-rowreset'))) {
 				var kind = el.getAttribute('data-reset');
 				if (kind === 'stats') {
-					state.stats = [];
+					state.ranges = {};
+					state.statSort = {};
 					rerenderStats();
 					runSearch();
 					return;
@@ -1434,6 +1505,7 @@
 			if ((el = t.closest('.psas-copysx'))) {
 				// Syntax tab: the text in the box. Advanced tab: its filters as syntax.
 				syncCats();
+				syncStats();
 				var sxText = state.tab === 'syntax' ? root.querySelector('.psas-sx').value : stateToSyntax(state);
 				copyText(sxText, el);
 				return;
@@ -1476,27 +1548,21 @@
 				runSearch();
 				return;
 			}
-			if (t.closest('.psas-addstat')) {
-				state.stats.push({ stat: 'spe', cmp: '>=', value: '', sort: 0 });
-				rerenderStats();
-				var box = view.root.querySelector('.psas-stats-scroll');
-				if (box) box.scrollTop = box.scrollHeight;
-				return;
-			}
-			var sr = t.closest('.psas-statrow');
-			if (sr) {
-				var idx = +sr.getAttribute('data-i');
-				if (t.closest('.psas-del')) {
-					state.stats.splice(idx, 1);
-					rerenderStats();
-					runSearch();
-				} else if (t.closest('.psas-sort')) {
-					var r = state.stats[idx];
-					r.sort = r.sort === 0 ? 1 : r.sort === 1 ? -1 : 0;
+			var srow = t.closest('.psas-srow');
+			if (srow) {
+				var sStat = srow.getAttribute('data-stat');
+				if (t.closest('.psas-sort')) {
+					var so = state.statSort[sStat] || 0;
+					so = so === 0 ? 1 : so === 1 ? -1 : 0;
+					if (so) state.statSort[sStat] = so; else delete state.statSort[sStat];
 					var b = t.closest('.psas-sort');
-					b.className = 'button psas-sort' + (r.sort ? ' on' : '');
-					b.title = sortTitle(r.sort);
-					b.innerHTML = sortIcon(r.sort);
+					b.className = 'button psas-sort' + (so ? ' on' : '');
+					b.title = sortTitle(so);
+					b.innerHTML = sortIcon(so);
+					runSearch();
+				} else if (t.closest('.psas-sval')) {
+					delete state.ranges[sStat];
+					srow.outerHTML = statRowHTML(view.ctx, sStat);
 					runSearch();
 				}
 			}
@@ -1519,21 +1585,14 @@
 			} else if (t.classList.contains('psas-pop-search')) {
 				var dd = t.closest('.psas-dd');
 				renderPopList(dd.querySelector('.psas-pop'), dd.getAttribute('data-dd'));
-			} else if (t.classList.contains('psas-val')) {
-				state.stats[+t.closest('.psas-statrow').getAttribute('data-i')].value = t.value;
-				debounce('search', runSearch, 200);
+			} else if (t.classList.contains('psas-rlo') || t.classList.contains('psas-rhi')) {
+				onSlider(t);
+				debounce('search', runSearch, 150);
 			}
 		});
 		root.addEventListener('change', function (e) {
 			var t = e.target;
-			var sr = t.closest('.psas-statrow');
-			if (sr && t.classList.contains('psas-stat')) {
-				state.stats[+sr.getAttribute('data-i')].stat = t.value;
-				runSearch();
-			} else if (sr && t.classList.contains('psas-cmp')) {
-				state.stats[+sr.getAttribute('data-i')].cmp = t.value;
-				runSearch();
-			} else if (t.classList.contains('psas-tierbest')) {
+			if (t.classList.contains('psas-tierbest')) {
 				state.tierBest = t.value;
 				runSearch();
 			} else if (t.classList.contains('psas-tierworst')) {
