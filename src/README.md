@@ -39,7 +39,7 @@ Pokemon list now has a search panel on top:
   **Match ALL / Match ANY** sets whether a Pokemon needs every ticked item or
   just one.
 - **Show** (dropdown): Legendary, Mythical, Mega, Can Mega Evolve, NFE, Little
-  Cup, Paradox. Left-click = only show these (tick), right-click = hide them
+  Cup, Paradox, Gigantamax, Required item, Regional form. Left-click = only show these (tick), right-click = hide them
   (cross). The button shows = when Pokemon must be in ALL ticked categories
   (default) or + for ANY; switch it with Match ALL / Match ANY inside the
   dropdown. Chosen ones appear as buttons beside the dropdown; click one to
