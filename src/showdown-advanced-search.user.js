@@ -827,16 +827,18 @@
 		'.psas-statbox-in{display:flex;flex-direction:column}',
 		'.psas-statbox-head{flex:none;display:flex;align-items:center;gap:3px;margin:1px 0 3px 0}',
 		// Narrow screens (phones): the base stats box goes under the filters.
-		'.psas-narrow .psas-cols{flex-direction:column;gap:6px}',
-		'.psas-narrow .psas-statbox{flex:none;min-height:0;border-left:0;border-top:1px solid #BBB;padding:6px 0 0 0}',
+		'.psas-narrow .psas-cols{flex-direction:column;gap:4px}',
+		'.psas-narrow .psas-statbox{flex:none;min-height:0;border-left:0;border-top:1px solid #BBB;padding:3px 0 0 0}',
 		'.dark .psas-narrow .psas-statbox{border-color:#555}',
-		// Bigger slider thumbs and rows, easier to grab with a finger.
-		'.psas-narrow .psas-dual{--r:14px;height:28px}',
-		'.psas-narrow .psas-srow{height:28px;gap:6px}',
+		// Wider slider thumbs for fingers, but compact rows so the box stays short.
+		'.psas-narrow .psas-dual{--r:12px;height:22px}',
+		'.psas-narrow .psas-stats{gap:0}',
+		'.psas-narrow .psas-statbox-head{margin:0 0 1px 0}',
+		'.psas-narrow .psas-srow{height:22px;gap:6px}',
 		'.psas-narrow .psas-bound{min-width:28px}',
-		'.psas-root.psas-narrow .psas-boundin,.psas-narrow .psas-boundin.textbox{height:26px;width:40px;font-size:10pt}',
-		'.psas-narrow .psas-srow .psas-sreset{width:30px;padding:3px 0}',
-		'.psas-narrow .psas-sval{line-height:28px}',
+		'.psas-root.psas-narrow .psas-boundin,.psas-narrow .psas-boundin.textbox{height:20px;width:40px;font-size:10pt;padding-top:0;padding-bottom:0}',
+		'.psas-narrow .psas-srow .psas-sreset{width:30px;padding:1px 0}',
+		'.psas-narrow .psas-sval{line-height:22px}',
 		// Tabs on the first line; count and buttons on the second.
 		'.psas-narrow .psas-tabs{flex-wrap:wrap}',
 		'.psas-narrow .psas-spacer-tabs{flex:0 0 100%;height:0}',
