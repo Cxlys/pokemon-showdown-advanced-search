@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Showdown Advanced Search
 // @namespace    https://play.pokemonshowdown.com/
-// @version      0.3.0
+// @version      0.4.0
 // @description  Replaces the Pokemon list in Pokemon Showdown's teambuilder with an advanced search: include/exclude filters, match all/any, base stat limits, multi-stat sorting, categories, tier ranges and a typed syntax search.
 // @match        https://play.pokemonshowdown.com/*
 // @match        https://*.psim.us/*
@@ -34,7 +34,7 @@
 (function () {
 	'use strict';
 
-	var VERSION = '0.3.0';
+	var VERSION = '0.4.0';
 	var LOG = '[Advanced Search]';
 
 	/*********************************************************
@@ -53,6 +53,9 @@
 		['nfe', 'NFE'],
 		['lc', 'Little Cup'],
 		['paradox', 'Paradox'],
+		['gmax', 'Gigantamax'],
+		['requireditem', 'Required item'],
+		['regional', 'Regional form'],
 	];
 	// Lower number = stronger tier. Doubles tiers share the singles scale.
 	// GUESS: Showdown has no official cross-tier ordering, this is our own.
@@ -238,6 +241,15 @@
 			return t.indexOf('Restricted Legendary') >= 0 || t.indexOf('Sub-Legendary') >= 0;
 		case 'mythical': return tagsOf(ctx, sp).indexOf('Mythical') >= 0;
 		case 'paradox': return tagsOf(ctx, sp).indexOf('Paradox') >= 0;
+		// Can Gigantamax, or is a Gigantamax forme.
+		case 'gmax': return !!sp.canGigantamax || sp.forme === 'Gmax';
+		// Needs a held item to be this forme (Megas, Primals, Arceus, Origin formes...).
+		case 'requireditem': return !!(sp.requiredItems && sp.requiredItems.length) || !!sp.requiredItem;
+		case 'regional': return /^(Alola|Galar|Hisui|Paldea)/.test(sp.forme || '');
+		// Syntax-only groups (no Show button).
+		case 'ultrabeast': return tagsOf(ctx, sp).indexOf('Ultra Beast') >= 0;
+		case 'restricted': return tagsOf(ctx, sp).indexOf('Restricted Legendary') >= 0;
+		case 'sublegendary': return tagsOf(ctx, sp).indexOf('Sub-Legendary') >= 0;
 		case 'mega': return !!sp.isMega;
 		case 'canmega': return !sp.isMega && !!ctx.canMega[sp.id];
 		// GUESS: by evolution stage, so it works in every format. NFE = middle
@@ -420,7 +432,49 @@
 	var KEY_ALIASES = {
 		n: 'name', name: 'name', t: 'type', type: 'type', a: 'ability', ability: 'ability',
 		m: 'move', move: 'move', is: 'is', tier: 'tier', sort: 'sort', group: 'group',
+		egg: 'egg', egggroup: 'egg', color: 'color', colour: 'color', gender: 'gender',
+		region: 'region', item: 'item',
 	};
+	// Number keys, with the same operators as stats.
+	var NUM_KEYS = {
+		weight: 'weight', wt: 'weight', height: 'height', ht: 'height',
+		gen: 'gen', generation: 'gen', dex: 'num', num: 'num', number: 'num',
+	};
+	// is: values: the Show categories plus a few syntax-only groups.
+	var IS_VALUES = CATEGORIES.map(function (c) { return c[0]; }).concat(['ultrabeast', 'restricted', 'sublegendary']);
+	var REGIONS = {
+		alola: 'Alola', alolan: 'Alola', galar: 'Galar', galarian: 'Galar',
+		hisui: 'Hisui', hisuian: 'Hisui', paldea: 'Paldea', paldean: 'Paldea',
+	};
+	var GENDERS = {
+		male: 'M', m: 'M', female: 'F', f: 'F', genderless: 'N', none: 'N', n: 'N', mixed: '', both: '',
+	};
+	// Every value of one Pokedex field (egg groups, colours, required items),
+	// read once from Showdown's Pokedex.
+	var dexValueCache = {};
+	function dexValues(ctx, field) {
+		if (dexValueCache[field]) return dexValueCache[field];
+		var seen = {}, out = [];
+		function add(v) { if (v && !seen[v]) { seen[v] = 1; out.push(v); } }
+		var dex = window.BattlePokedex || ctx.species;
+		for (var k in dex) {
+			var e = dex[k];
+			if (!e) continue;
+			var v = field === 'item' ? (e.requiredItems || (e.requiredItem ? [e.requiredItem] : [])) : e[field];
+			if (Array.isArray(v)) v.forEach(add); else add(v);
+		}
+		out.sort();
+		return (dexValueCache[field] = out);
+	}
+	function numField(sp, field) {
+		switch (field) {
+		case 'weight': return sp.weightkg;
+		case 'height': return sp.heightm;
+		case 'gen': return sp.gen;
+		case 'num': return sp.num;
+		}
+		return 0;
+	}
 	var SORT_COLS = { name: 1, tier: 1, type: 1, ability: 1 };
 
 	// Splits the text into tokens: '(' ')' 'or' 'and' 'not' '-(' and terms.
@@ -493,6 +547,11 @@
 			return { node: { t: 'name', v: id(raw) } };
 		}
 		var key = m[1].toLowerCase(), op = m[2], value = m[3];
+		if (NUM_KEYS[key]) {
+			if (op === ':') op = '=';
+			if (!/^\d+(\.\d+)?$/.test(value)) return { error: 'Use a number, e.g. ' + key + '>=' + (key.charAt(0) === 'g' ? '8' : '100') + '.' };
+			return { node: { t: 'num', field: NUM_KEYS[key], cmp: op, v: +value } };
+		}
 		if (STAT_ALIASES[key]) {
 			if (op === ':') op = '=';
 			if (!/^\d+$/.test(value)) return { error: 'Use a whole number, e.g. ' + key + '>=100.' };
@@ -520,8 +579,24 @@
 			r = resolveName(value, allNames(window.BattleMovedex, getMoveList(ctx)), getMoveList(ctx), 'move');
 			return r.error ? r : { node: { t: 'move', v: r.name } };
 		case 'is':
-			r = resolveName(value, CATEGORIES.map(function (c) { return c[0]; }), CATEGORIES.map(function (c) { return c[0]; }), 'is: value');
+			r = resolveName(value, IS_VALUES, IS_VALUES, 'is: value');
 			return r.error ? r : { node: { t: 'is', v: r.name } };
+		case 'egg':
+			r = resolveName(value, dexValues(ctx, 'eggGroups'), dexValues(ctx, 'eggGroups'), 'egg group');
+			return r.error ? r : { node: { t: 'egg', v: r.name } };
+		case 'color':
+			r = resolveName(value, dexValues(ctx, 'color'), dexValues(ctx, 'color'), 'colour');
+			return r.error ? r : { node: { t: 'color', v: r.name } };
+		case 'item':
+			r = resolveName(value, dexValues(ctx, 'item'), dexValues(ctx, 'item'), 'required item');
+			return r.error ? r : { node: { t: 'item', v: r.name } };
+		case 'gender':
+			if (!(id(value) in GENDERS)) return { error: 'Use gender:male, female, genderless or mixed.' };
+			return { node: { t: 'gender', v: GENDERS[id(value)] } };
+		case 'region':
+			var rg = REGIONS[id(value)];
+			if (!rg) return { error: 'Use region:alola, galar, hisui or paldea.' };
+			return { node: { t: 'region', v: rg } };
 		case 'sort': return parseSort(value);
 		case 'group':
 			var g = id(value);
@@ -656,6 +731,14 @@
 			return false;
 		case 'move': return canLearn(ctx, sp.id, node.v);
 		case 'is': return categoryFlag(ctx, sp, node.v);
+		case 'num': return compare(numField(sp, node.field), node.cmp, node.v);
+		case 'egg': return (sp.eggGroups || []).indexOf(node.v) >= 0;
+		case 'color': return sp.color === node.v;
+		case 'gender': return (sp.gender || '') === node.v;
+		case 'region': return (sp.forme || '').indexOf(node.v) === 0;
+		case 'item':
+			var items = sp.requiredItems || (sp.requiredItem ? [sp.requiredItem] : []);
+			return items.indexOf(node.v) >= 0;
 		case 'stat': return compare(statValue(ctx, sp, node.stat), node.cmp, node.v);
 		case 'tier': return id(normTier(ctx.tierOf[sp.id])) === id(node.v);
 		case 'tierrange':
@@ -1430,7 +1513,13 @@
 			row('<code>a:intimidate</code>', 'ability (or <code>ability:</code>)') +
 			row('<code>m:"trick room"</code>', 'learns a move (or <code>move:</code>)') +
 			row('<code>garch</code>, <code>n:garch</code>', 'name contains') +
-			row('<code>is:canmega</code>', 'legendary, mythical, mega, canmega, nfe, lc, paradox') +
+			row('<code>is:canmega</code>', 'legendary, mythical, mega, canmega, nfe, lc, paradox, gmax, requireditem, regional, ultrabeast, restricted, sublegendary') +
+			row('<code>egg:dragon</code>, <code>color:red</code>', 'egg group, colour') +
+			row('<code>gender:genderless</code>', 'male, female, genderless, mixed') +
+			row('<code>region:alola</code>', 'regional form: alola, galar, hisui, paldea') +
+			row('<code>item:"griseous core"</code>', 'needs this held item') +
+			row('<code>gen:8</code>, <code>dex<=151</code>', 'generation, National Dex number') +
+			row('<code>weight>=100</code>, <code>height<1</code>', 'weight in kg, height in m') +
 			row('<code>tier:ou</code>, <code>tier>=uu</code>', 'exact tier, or UU and better (<code>tier<=ru</code>: RU and lower)') +
 			row('<code>spe>=100</code>', 'base stat: hp atk def spa spd spe bst, with >= > = <= <') +
 			row('<code>sort:spa,-spe</code>', 'sort, highest first; <code>-</code> for lowest first; also name, tier') +
