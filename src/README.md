@@ -1,109 +1,73 @@
-# Showdown Advanced Search (userscript)
+# Developing Showdown Advanced Search
 
-Replaces the Pokemon list in Pokemon Showdown's teambuilder with an advanced
-search. Version 1.1.2. Works on both the
-current Showdown client and the new one (the Settings switch or /beta).
+This folder holds the userscript and a small loader for working on it. If you
+only want to use the search, follow **Install** in the main [README](../README.md)
+instead.
 
-## Install (Tampermonkey, Chrome)
-1. Make sure Tampermonkey can run scripts: right-click the Tampermonkey icon >
-   Manage extension > turn on **Allow User Scripts** (Chrome 138+). If your
-   other Tampermonkey scripts already run, this is done.
-2. Open the Tampermonkey dashboard > **+** (Create a new script).
-3. Delete the template, paste the whole of `showdown-advanced-search.user.js`,
-   and press Ctrl+S.
-4. Open or reload https://play.pokemonshowdown.com/teambuilder.
+## Files
+- `showdown-advanced-search.user.js`: the whole userscript. No build step and
+  no dependencies; it runs as-is in Tampermonkey (`@grant none`).
+- `dev-loader.user.js`: a tiny userscript that loads the script above straight
+  from your clone, so a saved change shows up on the next page reload.
 
-Quicker on a phone: open the script's gist link (the `@downloadURL` at the
-top of the script) and Tampermonkey offers to install it. Installed that way,
-Tampermonkey also checks the gist for new versions by itself.
+## Set up the dev loader
+1. Clone the repository:
+   `git clone https://github.com/Cxlys/pokemon-showdown-advanced-search.git`
+2. Open `src/dev-loader.user.js` and change the `@require` line to the full
+   path of `src/showdown-advanced-search.user.js` in your clone, written as a
+   `file:///` URL with forward slashes and `%20` for spaces. For example:
+   - Windows: `file:///C:/Users/you/code/pokemon-showdown-advanced-search/src/showdown-advanced-search.user.js`
+   - macOS: `file:///Users/you/code/pokemon-showdown-advanced-search/src/showdown-advanced-search.user.js`
+   - Linux: `file:///home/you/code/pokemon-showdown-advanced-search/src/showdown-advanced-search.user.js`
 
-To update by hand: paste the new version over the old one in the dashboard and save.
+   Keep this edit out of your commits (for example
+   `git update-index --skip-worktree src/dev-loader.user.js`).
+3. Let Tampermonkey read local files. Chrome or Edge: Extensions >
+   Tampermonkey > Details > turn on **Allow access to file URLs**. Firefox
+   doesn't allow `file://` in `@require`; there, paste the full script into
+   Tampermonkey instead and paste again after each change.
+4. In the Tampermonkey dashboard, click **+** (Create a new script), paste your
+   edited `dev-loader.user.js` over the template and save.
+5. Turn off any other copy of Advanced Search (for example the one installed
+   from the gist), so only one runs. Two copies patch the page twice.
+6. Open or reload https://play.pokemonshowdown.com/teambuilder, open a team
+   and pick a Pokemon slot.
 
-### Auto-update while developing (recommended)
-Instead of pasting the script, install `src/dev-loader.user.js` in the same
-way. It loads the script straight from this folder, so any change (including
-switching git branches) applies on the next reload of Showdown.
-1. Chrome > Extensions > Tampermonkey > Details > turn on
-   **Allow access to file URLs**.
-2. Tampermonkey dashboard > **+** > paste `dev-loader.user.js` > Ctrl+S.
-3. Disable or delete any pasted copy of the full script, so only one runs.
-If the search doesn't appear, open Tampermonkey's settings, set Config mode to
-Advanced, and check that **Externals > Update Interval** isn't caching the file;
-"Always" is safest.
+After that, save the script, reload Showdown, and your change is live. This
+also works when you switch git branches. If a change doesn't show up, open
+Tampermonkey's settings, set **Config mode** to Advanced and set
+**Externals > Update Interval** to **Always**, so the file isn't cached.
 
-## Use
-Open a team, then click **Add Pokemon** (or the **+** in the team bar). The
-Pokemon list now has a search panel on top:
+## Finding your way around the script
+The comment at the top of the script explains how it hooks into Showdown. It
+is split into numbered sections:
+1. Constants, filter state and saved settings (`localStorage` key `psas-settings`).
+2. Context for one format: the legal list and lookup tables.
+3. Filter engine; 3b is the syntax search parser.
+4. UI: the panel, dropdowns, sliders and results list.
+5. Hooks into Showdown, with one adapter per client:
+   - 5a: the old client (the current play.pokemonshowdown.com teambuilder,
+     `TeambuilderRoom.updateChart`).
+   - 5b: the new Preact client (`/beta` or the Settings switch,
+     `PSSearchResults.updateDOM`).
 
-- **Name**: part of a name. Typing in Showdown's own Pokemon box also fills it.
-- **Types / Abilities / Moves** (on the Filters row): dropdowns with a filter
-  box. Left-click an item to include it (tick), right-click to exclude it
-  (cross); click again to clear. Selected types show as type icons; with more
-  than 2 selections the button just says how many (or shows the "???" type for
-  3+ types that must all match, which no Pokemon can).
-  **Match ALL / Match ANY** sets whether a Pokemon needs every ticked item or
-  just one.
-- **Show** (dropdown): Legendary, Mythical, Mega, Can Mega Evolve, NFE, Little
-  Cup, Paradox, Gigantamax, Required item, Regional form. Left-click = only show these (tick), right-click = hide them
-  (cross). The button shows = when Pokemon must be in ALL ticked categories
-  (default) or + for ANY; switch it with Match ALL / Match ANY inside the
-  dropdown. Chosen ones appear as buttons beside the dropdown; click one to
-  remove it. Hiding Can Mega Evolve also hides the Mega formes. NFE = middle
-  evolution stage, Little Cup = first stage that can still evolve.
-- **Tier**: from / to range, e.g. from "highest" to "UU" = UU or higher.
-  **Group by tier** keeps tier headers on, even when sorting. NFE and LC are
-  not in this range; use the Show buttons for them.
-- **Column headers** above the results (Name, Types, Abilities, HP ... BST)
-  sort like Showdown's own: click once (stats highest first), again to reverse,
-  a third time to turn off.
-- **Base stats** (box on the right; under the filters on phones): one slider
-  per stat with two handles, for the lowest and highest value (0 to 255; BST
-  runs from the lowest to the highest BST in the format). The search runs when
-  you let go of a handle. Click either number to type an exact value (Enter to
-  apply, Esc to cancel). The small reset button clears that stat; the eraser in
-  the header clears them all. To sort by a
-  stat, use the column headers above the results, or `sort:` in the Syntax tab.
-- Each row (and the base stats box) has a small reset button on the right.
-- **Reset All** clears all filters. The search icon at the end of that
-  row (the info button) shows the version and credits. The count shows how
-  many legal Pokemon match.
-- Click a result (or press Enter in a name box) to put it on the team.
+   `installAny()` picks the adapter once at startup. Everything above section
+   5 is shared by both clients.
 
-Only Pokemon legal in the team's format are listed (Showdown's own legal list).
-Filters stay while the page is open, so you can add several team members with
-the same search; the name box starts empty for each new slot.
+Showdown's own client source is at
+https://github.com/smogon/pokemon-showdown-client; the data comes from globals
+it already loads (`BattlePokedex`, `BattleTeambuilderTable`, `BattleMovedex`).
 
-## Syntax search (v0.2.1)
-The Syntax search tab takes a typed query and runs it when you press Enter, for example
-`is:canmega t:psychic (m:tailwind or m:"trick room") sort:spa`.
-Keys: `t:`/`type:`, `a:`/`ability:`, `m:`/`move:`, `n:`/`name:` (or a bare word),
-`is:` (legendary, mythical, mega, canmega, nfe, lc, paradox, gmax, requireditem,
-regional, ultrabeast, restricted, sublegendary), `egg:`, `color:`, `gender:`, `regional-form:` or `form:`
-(alola, galar, hisui, paldea), `required-item:` (required held item; `item:` also works), `gen:`, `dex<=151`, `weight>=100`, `height<1`, `tier:ou`, `tier>=uu`,
-stats such as `spe>=100`, `sort:spa,-spe`, `group:none`. A space means and; use `or`
-and brackets for either; `-` or `not` excludes. Bad terms are underlined and skipped.
-The copy button beside the info button copies the query; on the Advanced tab it copies
-the Advanced filters written as syntax, ready to paste into the Syntax box.
-The ? button shows the full list.
+## Handy while testing
+- `PSAS_DISABLED = true` in the browser console brings back Showdown's own
+  list without uninstalling anything.
+- Bump `VERSION` and `@version` together when you change the script; the info
+  button (magnifier) shows `VERSION`, so you can check which copy is running.
+- Check both clients before sending a change: the normal teambuilder and the
+  new one at https://play.pokemonshowdown.com/beta, on desktop and at a
+  phone-sized width.
 
-## Settings and your own Show flags (v0.5.0)
-Open the info button (magnifier) and click Settings. There you can turn off
-built-in Show flags you never use, and add your own flags: give a name and a
-syntax query (e.g. `Weather` = `a:drought or a:drizzle`). Your flags appear in
-the Show list and work in the Syntax tab as `is:weather` (names with spaces in
-quotes, e.g. `is:"speed control"`, or with dashes, `is:speed-control`; the
-full name is needed). Settings are saved
-in this browser (localStorage), so they stay after closing the tab. Click a flag's
-query in the list to copy it, even when it is too long to show in full. On the new
-client, Settings can also hide Showdown's own search box above the list. To change
-a flag, add it again with the same name: you get a warning, and Add (or Enter)
-a second time replaces it.
-
-## Turn it off quickly
-In the browser console: `PSAS_DISABLED = true` (Showdown's own list comes
-back), or disable the script in Tampermonkey.
-
-## Not in this version
-- Opening a syntax query in the Advanced tab.
-- Remembering filters after a reload.
-- Type resistances, "only these types".
+## Contributing
+Issues and pull requests are welcome. Keep the script a single file with
+`@grant none` and no Tampermonkey-only APIs, so it can become a browser
+extension later.
