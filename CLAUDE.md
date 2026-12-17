@@ -1,0 +1,148 @@
+# Pokemon Showdown Advanced Search Plugin
+
+## Goal
+A seamless "advanced search" plugin for Pokemon Showdown (the online battle
+simulator, play.pokemonshowdown.com). It replaces the site's built-in Pokemon
+search with a more powerful one that supports full boolean logic (AND, OR,
+and likely NOT and grouping), plus sorting.
+
+## The problem with the current search
+- Filters can only be combined with AND. There is no OR.
+- Typing a name fragment (e.g. "-Mega", which usually marks a Pokemon that can
+  Mega Evolve) replaces all the active filters instead of combining with them.
+- So queries like the examples below are impossible on the site today.
+
+## Example queries the plugin must handle
+1. Psychic AND Poison type, has the move Trick Room, sorted by Special Attack.
+2. Mega-compatible Pokemon that are Psychic type AND have (Tailwind OR Trick Room).
+
+More ideas will be added as the tool is built. Add them here.
+
+## End state (what "done" looks like)
+- A search feature that mimics the look and style of the original Showdown
+  site, so it feels native.
+- A box at the top holding all the search arguments needed to find Pokemon
+  (types, moves, stats, Mega-compatibility, AND/OR logic, sorting, etc.).
+- Underneath it, a results list that closely matches the original site's list
+  style, including the tier shown for each Pokemon.
+- Exact layout and controls are still to be designed.
+
+## UI plan (the owner, 16 Dec 2026)
+- Where: Teambuilder > a team > pick format > "Add Pokemon". That opens the
+  list of Pokemon grouped by tier, showing abilities, types, base stats, tier.
+- Plan: wipe that list area completely and replace it with our own HTML/JS
+  (search box with all arguments on top, our results list below).
+- KEEP the existing Import button; it must still work.
+- Search should run in real time as the user types/changes filters. Fallback
+  only if that proves too heavy: a Search button that runs the query.
+  (Expectation: filtering ~1,500 species in memory is cheap; debounce input
+  and render only visible rows, and real time should be fine.)
+- Keep tier grouping in results, even when searching or sorting (the original
+  search drops the tier headers as soon as you search or sort). Add a
+  checkbox in the search bar to show or hide tier grouping.
+
+## Search spec (the owner, 17 Dec 2026)
+Filter UI (visual builder now; a Scryfall-style typed syntax is a maybe-later):
+- **Name:** text field, fuzzy/substring match on Pokemon name.
+- **Type:** dropdown of checkboxes, pick one or more (e.g. Fire + Bug). Text
+  filter in the dropdown optional.
+- **Ability:** dropdown of checkboxes with a text search box (many
+  abilities). Picking several, e.g. Intimidate + Rock Head, means the Pokemon
+  must have them.
+- **Moves:** dropdown of checkboxes with a text search box.
+- **Sort:** choose how to sort, e.g. highest Special Attack. the owner also wants
+  to sort by more than one stat at once, e.g. "high SpA but low Speed": a
+  Pokemon with high SpA and low Spe at the top, one with equal values in the
+  middle.
+- **Exclude checkboxes:** hide categories, e.g. Legendaries, Megas (when you
+  already have one), and similar.
+- **Tier filter:** when tiers are shown, search a specific tier or a range,
+  e.g. "Fire type, UU or higher".
+- Later, not now: search for Pokemon that resist a given type combination.
+
+### Confirmed additions
+- Per-dropdown match ALL / match ANY toggle (confirmed by the owner, 17 Dec 2026).
+  Gives OR without a query language.
+- Tri-state items in each dropdown (NOT per item), confirmed by the owner
+  17 Dec 2026: include / exclude / ignore, e.g. has Trick Room but not
+  Tailwind. Interaction CONFIRMED: single click cycles off -> include
+  (tick) -> exclude (red cross) -> off; right-click jumps straight to
+  exclude. (Not double-click: it flickers through include first.)
+- Two tabs/headers at the top of the search panel: "Advanced search" (the
+  visual filter builder, built now) and "Syntax search" (Scryfall-style typed
+  query). Syntax tab is a placeholder only for now; implement it later on
+  the same shared filter engine. (Confirmed by the owner, 17 Dec 2026.)
+- Stat filters (confirmed by the owner, 17 Dec 2026): greater-than and less-than
+  limits on stats, e.g. Spe >= 100.
+- Tier range filter, e.g. "UU or higher" (part of the owner's original spec).
+- Base stats section (confirmed): its own section, not a dropdown. One row
+  per condition: stat (HP, Atk, Def, SpA, SpD, Spe, BST) + comparator
+  (< / = / >, or >= / <=) + number box. Multiple rows allowed.
+- Category toggles (confirmed): Legendary, Mythical, Mega, Can Mega Evolve,
+  NFE, Paradox. Each cycles off -> X (hide) -> ! (must be) -> off; first
+  click goes to X because hiding is the common case.
+
+- Sort control on each stat row (confirmed): cycles off -> up arrow (highest
+  first) -> down arrow (lowest first). A stat can be sorted with no filter
+  value (e.g. Spe >= 100 sorted by Spe, or just sort by SpA). Several sorted
+  rows use a combined score: each stat normalised to the same scale,
+  "highest" stats added, "lowest" stats subtracted.
+- One shared filter engine behind both tabs, so the syntax search is layered
+  on later without rewriting the search.
+- Clicking a result adds that Pokemon to the team (confirmed 17 Dec 2026).
+- The add slot at the top of the team (next to the team's other Pokemon)
+  opens the same list with the same advanced search.
+- Format legality: only show Pokemon legal in the team's chosen format.
+  Per-format tier lists and bans live in `BattleTeambuilderTable`
+  (teambuilder-tables.js), not pokedex.js; reuse `BattlePokemonSearch`'s
+  format handling where possible.
+- Reset button that clears all filters.
+- Match count showing how many Pokemon match.
+- Later, with the syntax tab: "export to syntax" turns the current filters
+  into a syntax string, so a search can be saved and reused by pasting it.
+- Deferred: remembering last-used filters (only if it becomes a pain point;
+  syntax export covers most of the need).
+
+### Ideas for later / not yet agreed
+- "Only these types" option for exact typing.
+- XOR ("has one but not the other") left out as niche; could come later via
+  the typed syntax.
+- Type resistances (Pokemon that resist a given type combination).
+
+## Planned approach
+- Run as a browser plugin (Tampermonkey userscript or Chrome extension) that
+  overrides the site's existing search.
+- Use the list of Pokemon that are legal in the user's current format, which
+  Showdown already has, and apply our own search logic to it.
+- Render the new search in the same HTML container that Showdown's search
+  uses, so it feels native and keeps the normal results list.
+
+## Assumptions to verify first
+- VERIFIED (Dec 2026): Showdown loads the whole database up front as static
+  JS files that define globals (`BattlePokedex`, `BattleMovedex`,
+  `BattleTeambuilderTable` with per-format tiers and all learnsets,
+  `BattleSearchIndex`). Nothing is fetched per search; the format list
+  (`BattleFormats`) comes over the websocket. So we read the globals, no
+  request interception. Details: `research/showdown-data-loading.md`.
+- Find which DOM container and client code drive the teambuilder search, and
+  how best to hook into or replace them.
+
+## Open decisions
+- **Extension type:** DECIDED (the owner, Dec 2026): Tampermonkey userscript, with
+  `@grant none` and no Tampermonkey-only APIs, so it stays portable to a
+  Chrome MV3 extension later. See `research/platform-choice.md`.
+- **Query syntax / UI:** DECIDED: visual filter builder now ("Advanced
+  search" tab); Scryfall-style "Syntax search" tab later, placeholder for now.
+- **Feature list beyond the examples:** not yet defined.
+- **Repo / version control:** none set up yet.
+
+## Current state
+- Spec agreed (17 Dec 2026). The build starts in a separate thread, which
+  owns `src/`. The planning thread only maintains docs and `research/`.
+  Research notes live in `research/`.
+
+## Working rules
+- All work and file changes happen in this folder:
+  `C:\path\to\Pokemon Showdown Advanced Search Plugin`
+  on the owner's PC (the dev PC).
+- Keep this file up to date when decisions are made or structure changes.
