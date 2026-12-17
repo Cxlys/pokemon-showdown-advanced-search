@@ -69,12 +69,18 @@ Filter UI (visual builder now; a Scryfall-style typed syntax is a maybe-later):
   excludes (red cross). No cycling: clicking again the same way clears the
   item. Enter in a dropdown's search box includes the top match (the hint
   text for this was removed in v0.1.2; the behaviour stays).
-- Dropdown buttons (v0.1.2) show type icons for selected types. With more
-  than 2 selections the button shows a count instead. 3+ types with Match
-  ALL shows the ??? type icon.
+- Dropdown buttons (v0.1.7): fixed width. They show type icons for selected
+  types, a single name for one selection, or a count like "Moves (2)". 3+
+  types with Match ALL shows the ??? type icon.
 - Layout (v0.1.1): Name has its own row; the Types / Abilities / Moves
   dropdowns sit on a "Filters" row. The filter panel stays above the
   results list (the owner rejected moving the filters into the top set box).
+- Layout rule (the owner): avoid wrapping and keep the pane size steady.
+- Layout as of v0.1.7: the Name box fills its row. The Filters and Show
+  rows never wrap. The panel width matches the set box above when chat is
+  hidden. "Group by tier" sits on its own line at the bottom. Reset buttons
+  on the Filters, Show and Tier rows, and one in the base stats header next
+  to + (Name has none).
 - Column header sort row above the results (v0.1.2): Name, Types,
   Abilities, HP, Atk, Def, SpA, SpD, Spe, BST. Click once to sort (stats
   highest first), again to reverse, a third time for off. It takes priority
@@ -93,12 +99,16 @@ Filter UI (visual builder now; a Scryfall-style typed syntax is a maybe-later):
   (< / = / >, or >= / <=) + number box. One filter per line; multiple
   lines allowed. Layout (v0.1.3): a compact box on the right of the panel
   with a "Base stats" header and a small + button to add a line; the box
-  scrolls instead of growing.
+  scrolls instead of growing. Since v0.1.7 the header stays fixed and only
+  the rows scroll.
 - Category filter ("Show", confirmed): Legendary, Mythical, Mega, Can Mega
   Evolve, NFE (middle stage), Little Cup (first stage that can evolve),
   Paradox. As of v0.1.3 it is a dropdown like the others: left-click = must
   be, right-click = hide. Chosen categories appear as removable buttons
   beside the dropdown. Hiding Can Mega Evolve also hides Mega formes.
+  v0.1.7: ticked categories match ANY (no ALL/ANY toggle; dropdown hint
+  says "show only these"); crossed ones always hide. Chips use short names,
+  with a "+N" button when they don't fit.
 - Sort control on each stat row (confirmed): cycles off -> up arrow (highest
   first) -> down arrow (lowest first). A stat can be sorted with no filter
   value (e.g. Spe >= 100 sorted by Spe, or just sort by SpA). Several sorted
@@ -113,7 +123,7 @@ Filter UI (visual builder now; a Scryfall-style typed syntax is a maybe-later):
   Per-format tier lists and bans live in `BattleTeambuilderTable`
   (teambuilder-tables.js), not pokedex.js; reuse `BattlePokemonSearch`'s
   format handling where possible.
-- Reset button that clears all filters.
+- Reset button that clears all filters, plus per-row reset buttons (v0.1.7).
 - Match count showing how many Pokemon match.
 - Later, with the syntax tab: "export to syntax" turns the current filters
   into a syntax string, so a search can be saved and reused by pasting it.
@@ -163,7 +173,8 @@ Filter UI (visual builder now; a Scryfall-style typed syntax is a maybe-later):
 - v0.1.3 userscript in `src/`, merged into `main` (merge commit 579e65f).
   All feature branches are merged and deleted; only `main` remains.
   Install steps in `src/README.md`.
-- Next: layout tweaks (the owner), on a new feature branch.
+- `feature/layout-polish` is checked out at v0.1.7 (8c8cf2e), not merged
+  into `main` yet.
 - Research notes live in `research/`.
 
 ## Working rules
