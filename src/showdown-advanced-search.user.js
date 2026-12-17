@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Showdown Advanced Search
 // @namespace    https://play.pokemonshowdown.com/
-// @version      1.0.1
+// @version      1.0.2
 // @description  Replaces the Pokemon list in Pokemon Showdown's teambuilder with an advanced search: include/exclude filters, match all/any, base stat limits, multi-stat sorting, categories, tier ranges and a typed syntax search.
 // @match        https://play.pokemonshowdown.com/*
 // @match        https://*.psim.us/*
@@ -34,7 +34,7 @@
 (function () {
 	'use strict';
 
-	var VERSION = '1.0.1';
+	var VERSION = '1.0.2';
 	var LOG = '[Advanced Search]';
 
 	/*********************************************************
@@ -1310,6 +1310,8 @@
 		buf += '<span class="psas-infowrap"><button type="button" class="button psas-sxhelp" title="Syntax help"><i class="fa fa-question"></i></button></span>';
 		buf += '</div>';
 		buf += '<div class="psas-sxerrors"></div>';
+		// Same Group by tier setting as the Advanced tab (the owner, 17 Dec 2026).
+		buf += '<div class="psas-line psas-groupline"><label><input type="checkbox" class="psas-group"' + (state.group ? ' checked' : '') + ' /> Group by tier</label></div>';
 		buf += '</div>';
 
 		buf += '<ul class="utilichart psas-results"></ul>';
@@ -1547,6 +1549,13 @@
 			view.sxParsed = parsed;
 			q = syntaxQuery(view.ctx, parsed, state.group);
 			if (state.colSort) q.colSort = state.colSort;
+			// group: in the query wins over the checkbox; show that on the box.
+			var sxGroup = view.root.querySelector('.psas-syntax .psas-group');
+			if (sxGroup) {
+				sxGroup.disabled = parsed.group !== null;
+				sxGroup.checked = parsed.group !== null ? parsed.group : state.group;
+				sxGroup.parentNode.title = parsed.group !== null ? 'Set by group: in the query' : '';
+			}
 			ignored = parsed.errors.length;
 		}
 		var res = runQuery(view.ctx, q);
@@ -1957,6 +1966,9 @@
 				runSearch();
 			} else if (t.classList.contains('psas-group')) {
 				state.group = t.checked;
+				// Keep the Advanced and Syntax tab checkboxes in step.
+				var boxes = root.querySelectorAll('.psas-group');
+				for (var gi = 0; gi < boxes.length; gi++) if (boxes[gi] !== t) boxes[gi].checked = t.checked;
 				runSearch();
 			}
 		});
