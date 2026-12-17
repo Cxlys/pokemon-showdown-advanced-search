@@ -262,6 +262,13 @@
 		return tags;
 	}
 
+	// 'Alola', 'Galar', 'Hisui', 'Paldea' or ''. Pikachu-Alola is a cap, not a
+	// regional form.
+	function regionOf(sp) {
+		var m = /^(Alola|Galar|Hisui|Paldea)/.exec(sp.forme || '');
+		return m && sp.baseSpecies !== 'Pikachu' ? m[1] : '';
+	}
+
 	function categoryFlag(ctx, sp, key) {
 		switch (key) {
 		case 'legendary':
@@ -273,7 +280,7 @@
 		case 'gmax': return !!sp.canGigantamax || sp.forme === 'Gmax';
 		// Needs a held item to be this forme (Megas, Primals, Arceus, Origin formes...).
 		case 'requireditem': return !!(sp.requiredItems && sp.requiredItems.length) || !!sp.requiredItem;
-		case 'regional': return /^(Alola|Galar|Hisui|Paldea)/.test(sp.forme || '');
+		case 'regional': return !!regionOf(sp);
 		// Syntax-only groups (no Show button).
 		case 'ultrabeast': return tagsOf(ctx, sp).indexOf('Ultra Beast') >= 0;
 		case 'restricted': return tagsOf(ctx, sp).indexOf('Restricted Legendary') >= 0;
@@ -788,7 +795,7 @@
 		case 'egg': return (sp.eggGroups || []).indexOf(node.v) >= 0;
 		case 'color': return sp.color === node.v;
 		case 'gender': return (sp.gender || '') === node.v;
-		case 'region': return (sp.forme || '').indexOf(node.v) === 0;
+		case 'region': return regionOf(sp) === node.v;
 		case 'item':
 			var items = sp.requiredItems || (sp.requiredItem ? [sp.requiredItem] : []);
 			return items.indexOf(node.v) >= 0;
@@ -897,7 +904,7 @@
 		'.dark .psas-infopop{background:#2A2A2A;border-color:#666;color:#DDD}',
 		'.psas-infopop p{margin:2px 0}',
 		'.psas-about{position:relative;display:flex;align-items:center;gap:10px;padding-right:44px}',
-		'.psas-settings{margin-top:6px;border-top:1px solid #CCC;padding-top:4px;white-space:normal;width:300px;max-width:100%}',
+		'.psas-settings{margin-top:6px;border-top:1px solid #CCC;padding-top:4px;white-space:normal;width:0;min-width:100%}',
 		'.dark .psas-settings{border-color:#555}',
 		'.psas-settoggle{padding:1px 6px}',
 		'.psas-sethead{font-weight:bold;margin:6px 0 2px 0}',
@@ -1662,8 +1669,9 @@
 		else if (taken) msg = 'That name is already used.';
 		else if (!query) msg = 'Write a syntax query for it.';
 		else {
-			var errs = parseSyntax(view.ctx, query).errors;
-			if (errs.length) msg = 'The query has a problem: ' + errs[0].msg;
+			var parsed = parseSyntax(view.ctx, query);
+			if (parsed.errors.length) msg = 'The query has a problem: ' + parsed.errors[0].msg;
+			else if (!parsed.node) msg = 'The query needs at least one filter, not just sort: or group:.';
 		}
 		if (msg) { errBox.textContent = msg; return; }
 		settings.custom.push({ name: name, query: query });
