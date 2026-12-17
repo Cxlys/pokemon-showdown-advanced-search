@@ -91,11 +91,13 @@
 		if (!Array.isArray(st.hidden)) st.hidden = [];
 		if (!Array.isArray(st.custom)) st.custom = [];
 		st.custom = st.custom.filter(function (f) { return f && typeof f.name === 'string' && typeof f.query === 'string'; });
+		// New client only: show Showdown's own search box above the list (default on).
+		st.nativeBox = st.nativeBox !== false;
 		return st;
 	}
 	var settings = loadSettings();
 	function saveSettings() {
-		try { window.localStorage.setItem(SETTINGS_KEY, JSON.stringify({ hidden: settings.hidden, custom: settings.custom })); } catch (err) {}
+		try { window.localStorage.setItem(SETTINGS_KEY, JSON.stringify({ hidden: settings.hidden, custom: settings.custom, nativeBox: settings.nativeBox })); } catch (err) {}
 	}
 	function customKey(name) { return 'my:' + id(name); }
 	// A flag name compared word by word: case, and spaces vs dashes, don't matter.
@@ -884,6 +886,8 @@
 	 *********************************************************/
 
 	var CSS = [
+		// New client, Settings toggle: hide its own search box while our panel is open.
+		'.psas-nonative div:has(+ .set-searchresults .psas-dexlist) .searchboxwrapper{display:none}',
 		'.psas-dexlist{list-style:none;margin:0;padding:0}',
 		// New client on a narrow screen: the rows are wider than the list and scroll
 		// sideways; the panel stays put (fitWidth keeps it to the visible width).
@@ -1664,7 +1668,13 @@
 	// Settings (collapsed until opened): which built-in Show flags appear, and
 	// the user's own flags made from a syntax query.
 	function settingsBodyHTML() {
-		var buf = '<div class="psas-sethead">Built-in Show flags</div><div class="psas-setflags">';
+		var buf = '';
+		// Only clients that have their own search box above the list offer this.
+		if (view && view.client.nativeBox) {
+			buf += '<div class="psas-sethead">Showdown</div><div class="psas-setflags"><label><input type="checkbox" class="psas-setnative"' +
+				(settings.nativeBox ? ' checked' : '') + ' /> Showdown\'s own search box above the list</label></div>';
+		}
+		buf += '<div class="psas-sethead">Built-in Show flags</div><div class="psas-setflags">';
 		for (var c = 0; c < CATEGORIES.length; c++) {
 			var k = CATEGORIES[c][0];
 			buf += '<label><input type="checkbox" class="psas-setflag" data-k="' + k + '"' + (settings.hidden.indexOf(k) < 0 ? ' checked' : '') + ' /> ' + esc(CATEGORIES[c][1]) + '</label>';
@@ -1955,6 +1965,12 @@
 				// Fires when the handle is let go (or after arrow keys).
 				onSlider(t);
 				runSearch();
+				return;
+			}
+			if (t.classList.contains('psas-setnative')) {
+				settings.nativeBox = t.checked;
+				saveSettings();
+				if (view) view.client.nativeBox();
 				return;
 			}
 			if (t.classList.contains('psas-setflag')) {
@@ -2363,7 +2379,13 @@
 				return box.clientWidth < view.root.offsetWidth ? box.clientWidth - 10 : 0;
 			},
 			remount: function () { mountNew(comp); },
+			// Show or hide the "Search species or filter by type..." box above the
+			// list, per the Settings toggle (the owner, 17 Dec 2026).
+			nativeBox: applyNativeBox,
 		};
+	}
+	function applyNativeBox() {
+		document.documentElement.classList.toggle('psas-nonative', !settings.nativeBox);
 	}
 	function prepareEngineNew(search) {
 		var ts = search.typedSearch;
@@ -2454,6 +2476,7 @@
 		};
 		updateDOM.psas = true;
 		PSR.prototype.updateDOM = updateDOM;
+		applyNativeBox();
 		var origScrollSelected = PSR.prototype.scrollSelectedResult;
 		PSR.prototype.scrollSelectedResult = function () {
 			if (view && view.client.comp === this && view.rows) return scrollToSelection(this);
